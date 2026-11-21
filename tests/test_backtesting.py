@@ -48,7 +48,7 @@ def test_backtesting_config_loaded():
     assert config.backtesting.timeframe.start_date == "2020-01-01"
     assert config.backtesting.timeframe.end_date == "2025-12-31"
     assert isinstance(config.backtesting.data.market_prices_dir, Path)
-    assert "SPY" in config.backtesting.data.macro_tickers
+    assert "SPY" in config.instruments.get_tickers(group="macro_etf")
     assert isinstance(config.paths.historical.xfinlink, Path)
     assert isinstance(config.paths.historical.news_filtered, Path)
     assert config.backtesting.alpaca.page_limit == 50
@@ -466,10 +466,6 @@ def test_pybroker_backtester_executes_and_respects_pit(tmp_path):
 def test_historical_replayer_no_pruning_and_chronological_replay(tmp_path):
     store_path = tmp_path / "hist_features.parquet"
     log_path = tmp_path / "hist_signals.parquet"
-    weights_path = tmp_path / "weights.csv"
-    pd.DataFrame([{"source_name": "benzinga", "source_weight": 0.9}]).to_csv(
-        weights_path, index=False
-    )
 
     replay_cfg = HistoricalReplayConfig(
         ingest_batch_size=2,
@@ -521,7 +517,7 @@ def test_historical_replayer_no_pruning_and_chronological_replay(tmp_path):
         extractor=fake_extractor,
         upper=fake_upper,
         lower=fake_lower,
-        weights_path=str(weights_path),
+        source_weights={"benzinga": 0.9},
     )
     tick_runner = TickRunner(
         store=store,
@@ -602,4 +598,4 @@ def test_build_universe_instruments_csv(tmp_path):
     )
     assert written_path.exists()
     res = pd.read_csv(written_path)
-    assert set(res["ticker"]) == {"AAPL", "MSFT"}
+    assert {"AAPL", "MSFT"}.issubset(set(res["ticker"]))

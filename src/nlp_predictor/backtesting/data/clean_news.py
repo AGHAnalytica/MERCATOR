@@ -82,8 +82,11 @@ def extract_explicit_tickers(text: str) -> set[str]:
     return stock_links | cashtags | exchanges
 
 
-def load_universe_tickers(instruments_path: Path | None = None) -> set[str]:
-    """Load universe tickers from CSV and Xfinlink S&P 500 constituents."""
+def load_universe_tickers(
+    instruments_path: Path | None = None,
+    group: str = "large",
+) -> set[str]:
+    """Load universe tickers from ``config.instruments``, CSV, and Xfinlink S&P 500."""
     tickers: set[str] = set()
 
     sp_file = str(config.backtesting.filtering.sp500_constituents_file)
@@ -95,21 +98,18 @@ def load_universe_tickers(instruments_path: Path | None = None) -> set[str]:
         except Exception as e:
             logger.warning(f"Could not load S&P 500 constituents: {e}")
 
-    inst_csv = (
-        instruments_path
-        if instruments_path and instruments_path.exists()
-        else config.paths.input.instruments_large
-    )
-    if inst_csv.exists():
+    if instruments_path and instruments_path.exists():
         try:
-            inst_df = pd.read_csv(inst_csv)
+            inst_df = pd.read_csv(instruments_path)
             if "ticker" in inst_df.columns:
                 tickers.update(inst_df["ticker"].dropna().str.upper().tolist())
         except Exception as e:
-            logger.warning(f"Could not load instruments from {inst_csv}: {e}")
+            logger.warning(f"Could not load instruments from {instruments_path}: {e}")
+    else:
+        tickers.update(config.instruments.get_tickers(group=group))
 
     if not tickers:
-        tickers = set(config.backtesting.data.macro_tickers)
+        tickers = set(config.instruments.get_tickers(group="macro_etf"))
 
     return tickers
 

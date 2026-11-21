@@ -15,49 +15,16 @@ backtesting:
     end_date: "2025-12-31"            # Latest historical date (YYYY-MM-DD, inclusive)
 
   # ----------------------------------------------------------------------------
-  # 2. Historical Market Data & Macro ETFs (BacktestingDataConfig)
+  # 2. Historical Market Data Cache (BacktestingDataConfig)
   # Settings for YahooPriceFetcher (fallback daily OHLCV cache for ETFs/indices).
+  # Note: Macro & sector proxy ETFs are configured in `configs/instruments.yaml`
+  # under the `"macro_etf"` group (`config.instruments.get_tickers("macro_etf")`).
   # ----------------------------------------------------------------------------
   data:
     # Directory where YahooPriceFetcher stores <TICKER>_daily.parquet files
     market_prices_dir: "data/historical/market_prices"
     # Politeness delay (in seconds) between consecutive Yahoo Finance API requests (>= 0.0)
     price_fetch_delay: 0.2
-    # Macro & sector proxy ETFs used for benchmark comparison and macro fallback universe
-    macro_tickers:
-      # Broad US Market
-      - "SPY"
-      - "QQQ"
-      - "DIA"
-      - "IWM"
-      # Global & Emerging Markets
-      - "EFA"
-      - "EEM"
-      - "FXI"
-      - "EWJ"
-      - "VGK"
-      # Fixed Income & Credit Risk
-      - "TLT"
-      - "IEF"
-      - "LQD"
-      - "HYG"
-      - "BND"
-      # Commodities & Inflation
-      - "GLD"
-      - "SLV"
-      - "USO"
-      - "DBC"
-      - "DBA"
-      # Key Economic Sectors
-      - "XLF"
-      - "XLE"
-      - "XLK"
-      - "XLV"
-      - "XRT"
-      - "VNQ"
-      # Volatility
-      - "VXX"
-      - "VIXY"
 
   # ----------------------------------------------------------------------------
   # 3. Alpaca Historical News API (AlpacaConfig)

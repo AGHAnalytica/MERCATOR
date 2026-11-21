@@ -26,20 +26,26 @@ class LowerPathAnalyzer(BaseAnalyzer):
     summarizing clusters via LLM.
     """
 
-    def __init__(self, instrument_path: str | None = None):
+    def __init__(
+        self,
+        instrument_path: str | None = None,
+        group: str | None = None,
+    ):
         """Initialize the lower-path analyzer.
 
         Args:
             instrument_path: Optional path retained for backward compatibility with
                 callers.
+            group: Optional instrument group label from ``configs/instruments.yaml``.
         """
         super().__init__()
-        self.instrument_path = instrument_path or str(config.paths.input.instruments)
+        self.instrument_path = instrument_path
+        self.group = group or config.instruments.default_group
 
     @classmethod
-    def build_default(cls) -> "LowerPathAnalyzer":
+    def build_default(cls, group: str | None = None) -> "LowerPathAnalyzer":
         """Construct a default :class:`LowerPathAnalyzer` instance."""
-        return cls(str(config.paths.input.instruments))
+        return cls(group=group)
 
     def generate_embeddings_batch(self, texts: list[str]) -> list[list[float]]:
         """Generate vector embeddings for ``texts`` in chunks of 100 via the OpenAI

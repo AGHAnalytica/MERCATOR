@@ -83,13 +83,12 @@ def main() -> None:
         topics = _refresh_dates(topics)
         logger.info("Refreshed topic timestamps so the batch looks freshly scraped.")
 
-    inst_path = str(config.paths.input.instruments)
     enriched = _enrich_topics_for_upper_path(topics, articles_path=large_articles_path)
-    instruments = UpperPathAnalyzer(inst_path).process_data(enriched)
+    instruments = UpperPathAnalyzer(group="large").process_data(enriched)
     instruments.to_csv(config.paths.output.instrument_trends_large_csv, index=False)
     logger.info(f"====== [3/5] {len(instruments)} instrument trends ======")
 
-    macro = LowerPathAnalyzer(inst_path).process_data(topics.copy())
+    macro = LowerPathAnalyzer(group="large").process_data(topics.copy())
     macro.to_csv(config.paths.output.global_trends_large_csv, index=False)
     logger.info(f"====== [4/5] {len(macro)} macro trends ======")
 

@@ -1,0 +1,560 @@
+# ==============================================================================
+# configs/instruments.yaml — Unified Tradable Equity & Macro ETF Universe
+# ==============================================================================
+# Validated by: nlp_predictor.config._instruments.InstrumentsConfig
+# Python access: from nlp_predictor.config import config; config.instruments
+#
+# Single source of truth for all tracked financial instruments and macroeconomic
+# ETF proxies. Every instrument is defined once and tagged with `groups` labels:
+#   - "sample"    : Core subset (~11 tickers) for default smoke runs and quick tests.
+#   - "large"     : Full tracked universe (100+ instruments) for large-scale runs
+#                   and pre-LLM historical news filtering.
+#   - "macro_etf" : 27 liquid, tradable US macro, fixed-income, commodity, sector,
+#                   and volatility ETFs downloaded by YahooPriceFetcher.
+#   - Domain tags : "us_equities", "eu_equities", "global_equities", "tech",
+#                   "financials", "healthcare", "consumer", "industrials",
+#                   "energy", "telecom", "materials", "commodities", "bonds",
+#                   "volatility", "sectors".
+
+instruments:
+  default_group: "sample"
+
+  registry:
+    # --------------------------------------------------------------------------
+    # 1. Macroeconomic, Commodity, Fixed-Income, Sector & Volatility ETFs (27)
+    # --------------------------------------------------------------------------
+    - ticker: "SPY"
+      full_name: "SPDR S&P 500 ETF Trust"
+      description: "Broad US large-cap equity market ETF tracking the S&P 500 index"
+      groups: ["sample", "large", "macro_etf"]
+
+    - ticker: "QQQ"
+      full_name: "Invesco QQQ Trust"
+      description: "US technology and growth equity ETF tracking the Nasdaq-100 index"
+      groups: ["large", "macro_etf", "tech"]
+
+    - ticker: "DIA"
+      full_name: "SPDR Dow Jones Industrial Average ETF Trust"
+      description: "Blue-chip US industrial equity ETF tracking the Dow Jones Industrial Average"
+      groups: ["large", "macro_etf", "industrials"]
+
+    - ticker: "IWM"
+      full_name: "iShares Russell 2000 ETF"
+      description: "US small-cap domestic equity ETF tracking the Russell 2000 index"
+      groups: ["large", "macro_etf"]
+
+    - ticker: "EFA"
+      full_name: "iShares MSCI EAFE ETF"
+      description: "Developed international equity ETF covering Europe, Australasia, and Far East"
+      groups: ["large", "macro_etf"]
+
+    - ticker: "EEM"
+      full_name: "iShares MSCI Emerging Markets ETF"
+      description: "Global emerging markets equity benchmark ETF"
+      groups: ["large", "macro_etf"]
+
+    - ticker: "FXI"
+      full_name: "iShares China Large-Cap ETF"
+      description: "Chinese large-cap equities ETF traded in the US"
+      groups: ["large", "macro_etf"]
+
+    - ticker: "EWJ"
+      full_name: "iShares MSCI Japan ETF"
+      description: "Japanese equity market benchmark ETF"
+      groups: ["large", "macro_etf"]
+
+    - ticker: "VGK"
+      full_name: "Vanguard FTSE Europe ETF"
+      description: "European developed markets equity benchmark ETF"
+      groups: ["large", "macro_etf"]
+
+    - ticker: "TLT"
+      full_name: "iShares 20+ Year Treasury Bond ETF"
+      description: "Long-term US Treasury government bonds ETF sensitive to Federal Reserve interest rates"
+      groups: ["sample", "large", "macro_etf", "bonds"]
+
+    - ticker: "IEF"
+      full_name: "iShares 7-10 Year Treasury Bond ETF"
+      description: "Intermediate-term 7-10 year US Treasury benchmark bond ETF"
+      groups: ["large", "macro_etf", "bonds"]
+
+    - ticker: "LQD"
+      full_name: "iShares iBoxx $ Investment Grade Corporate Bond ETF"
+      description: "US investment-grade corporate credit bond ETF"
+      groups: ["large", "macro_etf", "bonds"]
+
+    - ticker: "HYG"
+      full_name: "iShares iBoxx $ High Yield Corporate Bond ETF"
+      description: "US high-yield corporate credit and risk-appetite bond ETF"
+      groups: ["large", "macro_etf", "bonds"]
+
+    - ticker: "BND"
+      full_name: "Vanguard Total Bond Market ETF"
+      description: "Broad US investment-grade fixed-income aggregate bond ETF"
+      groups: ["large", "macro_etf", "bonds"]
+
+    - ticker: "GLD"
+      full_name: "SPDR Gold Trust"
+      description: "Physical gold bullion safe-haven and inflation-hedge commodity ETF"
+      groups: ["sample", "large", "macro_etf", "commodities"]
+
+    - ticker: "SLV"
+      full_name: "iShares Silver Trust"
+      description: "Physical silver bullion precious and industrial metal commodity ETF"
+      groups: ["large", "macro_etf", "commodities"]
+
+    - ticker: "USO"
+      full_name: "United States Oil Fund LP"
+      description: "Crude oil benchmark commodity ETF tracking West Texas Intermediate (WTI) futures"
+      groups: ["sample", "large", "macro_etf", "commodities", "energy"]
+
+    - ticker: "DBC"
+      full_name: "Invesco DB Commodity Index Tracking Fund"
+      description: "Broad diversified commodities basket ETF (energy, metals, agriculture)"
+      groups: ["large", "macro_etf", "commodities"]
+
+    - ticker: "DBA"
+      full_name: "Invesco DB Agriculture Fund"
+      description: "Agricultural commodities futures ETF (corn, soybeans, wheat, sugar, coffee)"
+      groups: ["large", "macro_etf", "commodities"]
+
+    - ticker: "XLF"
+      full_name: "Financial Select Sector SPDR Fund"
+      description: "US S&P 500 financial and banking sector equity ETF"
+      groups: ["large", "macro_etf", "sectors", "financials"]
+
+    - ticker: "XLE"
+      full_name: "Energy Select Sector SPDR Fund"
+      description: "US S&P 500 oil, gas, and energy producer sector equity ETF"
+      groups: ["large", "macro_etf", "sectors", "energy"]
+
+    - ticker: "XLK"
+      full_name: "Technology Select Sector SPDR Fund"
+      description: "US S&P 500 information technology and semiconductor sector equity ETF"
+      groups: ["large", "macro_etf", "sectors", "tech"]
+
+    - ticker: "XLV"
+      full_name: "Health Care Select Sector SPDR Fund"
+      description: "US S&P 500 pharmaceuticals, biotech, and healthcare sector equity ETF"
+      groups: ["large", "macro_etf", "sectors", "healthcare"]
+
+    - ticker: "XRT"
+      full_name: "SPDR S&P Retail ETF"
+      description: "US consumer discretionary and retail industry equity ETF"
+      groups: ["large", "macro_etf", "sectors", "consumer"]
+
+    - ticker: "VNQ"
+      full_name: "Vanguard Real Estate ETF"
+      description: "US commercial and residential real estate investment trusts (REITs) ETF"
+      groups: ["large", "macro_etf", "sectors"]
+
+    - ticker: "VXX"
+      full_name: "iPath Series B S&P 500 VIX Short-Term Futures ETN"
+      description: "Market volatility note tracking short-term CBOE VIX futures"
+      groups: ["large", "macro_etf", "volatility"]
+
+    - ticker: "VIXY"
+      full_name: "ProShares VIX Short-Term Futures ETF"
+      description: "Equity market fear and volatility index ETF tracking short-term VIX futures"
+      groups: ["large", "macro_etf", "volatility"]
+
+    # --------------------------------------------------------------------------
+    # 2. Core Sample Equities (Also in "large")
+    # --------------------------------------------------------------------------
+    - ticker: "AAPL"
+      full_name: "Apple Inc."
+      description: "Multinational consumer electronics, iPhone, and software technology company"
+      groups: ["sample", "large", "us_equities", "tech"]
+
+    - ticker: "GOOGL"
+      full_name: "Alphabet Inc."
+      description: "Multinational search, cloud computing, and AI technology conglomerate"
+      groups: ["sample", "large", "us_equities", "tech"]
+
+    - ticker: "MSFT"
+      full_name: "Microsoft Corporation"
+      description: "Multinational enterprise software, Azure cloud, and AI technology company"
+      groups: ["sample", "large", "us_equities", "tech"]
+
+    - ticker: "NVDA"
+      full_name: "NVIDIA Corporation"
+      description: "Semiconductor, GPU accelerator, and artificial intelligence hardware company"
+      groups: ["sample", "large", "us_equities", "tech"]
+
+    - ticker: "ADS"
+      full_name: "adidas AG"
+      description: "Multinational sportswear and athletic footwear corporation"
+      groups: ["sample", "large", "eu_equities", "consumer"]
+
+    - ticker: "BAS"
+      full_name: "BASF SE"
+      description: "Multinational chemical producer and industrial materials company"
+      groups: ["sample", "large", "eu_equities", "materials"]
+
+    - ticker: "DTE"
+      full_name: "Deutsche Telekom AG"
+      description: "European and global telecommunications network company"
+      groups: ["sample", "large", "eu_equities", "telecom"]
+
+    # --------------------------------------------------------------------------
+    # 3. Extended Large Equity Universe ("large")
+    # --------------------------------------------------------------------------
+    - ticker: "AMZN"
+      full_name: "Amazon.com, Inc."
+      description: "E-commerce, digital streaming, and AWS cloud computing company"
+      groups: ["large", "us_equities", "tech", "consumer"]
+
+    - ticker: "TSLA"
+      full_name: "Tesla, Inc."
+      description: "Electric vehicle, battery storage, and clean energy manufacturer"
+      groups: ["large", "us_equities", "tech", "consumer"]
+
+    - ticker: "META"
+      full_name: "Meta Platforms, Inc."
+      description: "Social media networks, digital advertising, and AI technology company"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "SAP"
+      full_name: "SAP SE"
+      description: "Enterprise resource planning and business software company"
+      groups: ["large", "eu_equities", "tech"]
+
+    - ticker: "SIE"
+      full_name: "Siemens AG"
+      description: "Multinational industrial automation, infrastructure, and technology conglomerate"
+      groups: ["large", "eu_equities", "industrials"]
+
+    - ticker: "TM"
+      full_name: "Toyota Motor Corporation"
+      description: "Multinational automotive manufacturer"
+      groups: ["large", "global_equities", "consumer"]
+
+    - ticker: "BABA"
+      full_name: "Alibaba Group"
+      description: "Multinational e-commerce, retail, and cloud technology company"
+      groups: ["large", "global_equities", "tech", "consumer"]
+
+    - ticker: "JPM"
+      full_name: "JPMorgan Chase & Co."
+      description: "Multinational commercial and investment banking institution"
+      groups: ["large", "us_equities", "financials"]
+
+    - ticker: "BAC"
+      full_name: "Bank of America Corp"
+      description: "Multinational commercial banking and financial services corporation"
+      groups: ["large", "us_equities", "financials"]
+
+    - ticker: "WMT"
+      full_name: "Walmart Inc."
+      description: "Multinational discount department and grocery retail corporation"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "PG"
+      full_name: "Procter & Gamble Co."
+      description: "Multinational consumer staples and household goods corporation"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "KO"
+      full_name: "The Coca-Cola Company"
+      description: "Multinational non-alcoholic beverage corporation"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "PEP"
+      full_name: "PepsiCo, Inc."
+      description: "Multinational food, snack, and beverage corporation"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "MCD"
+      full_name: "McDonald's Corporation"
+      description: "Multinational fast food restaurant chain"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "SBUX"
+      full_name: "Starbucks Corporation"
+      description: "Multinational chain of coffeehouses and roastery reserves"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "NKE"
+      full_name: "NIKE, Inc."
+      description: "Multinational athletic footwear and apparel corporation"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "DIS"
+      full_name: "The Walt Disney Company"
+      description: "Multinational mass media, theme parks, and entertainment conglomerate"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "NFLX"
+      full_name: "Netflix, Inc."
+      description: "Subscription video streaming service and media production company"
+      groups: ["large", "us_equities", "tech", "consumer"]
+
+    - ticker: "INTC"
+      full_name: "Intel Corporation"
+      description: "Multinational semiconductor chip manufacturer and foundry company"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "CSCO"
+      full_name: "Cisco Systems, Inc."
+      description: "Multinational networking hardware and cybersecurity conglomerate"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "IBM"
+      full_name: "International Business Machines Corporation"
+      description: "Multinational hybrid cloud, mainframe, and enterprise IT consulting company"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "ORCL"
+      full_name: "Oracle Corporation"
+      description: "Multinational database software and cloud infrastructure corporation"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "VZ"
+      full_name: "Verizon Communications Inc."
+      description: "Wireless and broadband telecommunications company"
+      groups: ["large", "us_equities", "telecom"]
+
+    - ticker: "T"
+      full_name: "AT&T Inc."
+      description: "Multinational telecommunications and mobile network holding company"
+      groups: ["large", "us_equities", "telecom"]
+
+    - ticker: "CMCSA"
+      full_name: "Comcast Corporation"
+      description: "Cable broadband, media, and telecommunications conglomerate"
+      groups: ["large", "us_equities", "telecom"]
+
+    - ticker: "PFE"
+      full_name: "Pfizer Inc."
+      description: "Multinational pharmaceutical and biotechnology corporation"
+      groups: ["large", "us_equities", "healthcare"]
+
+    - ticker: "JNJ"
+      full_name: "Johnson & Johnson"
+      description: "Multinational medical devices and pharmaceutical healthcare company"
+      groups: ["large", "us_equities", "healthcare"]
+
+    - ticker: "MRK"
+      full_name: "Merck & Co. Inc."
+      description: "Multinational pharmaceutical and vaccine research company"
+      groups: ["large", "us_equities", "healthcare"]
+
+    - ticker: "UNH"
+      full_name: "UnitedHealth Group Incorporated"
+      description: "Multinational managed healthcare and health insurance company"
+      groups: ["large", "us_equities", "healthcare"]
+
+    - ticker: "HD"
+      full_name: "The Home Depot Inc."
+      description: "Home improvement and construction products retailer"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "LOW"
+      full_name: "Lowe's Companies Inc."
+      description: "Home improvement and hardware retail chain"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "COST"
+      full_name: "Costco Wholesale Corporation"
+      description: "Multinational membership-only warehouse club retail corporation"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "TGT"
+      full_name: "Target Corporation"
+      description: "General merchandise and department store retail corporation"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "V"
+      full_name: "Visa Inc."
+      description: "Multinational digital payment cards and financial services corporation"
+      groups: ["large", "us_equities", "financials"]
+
+    - ticker: "MA"
+      full_name: "Mastercard Incorporated"
+      description: "Multinational payment processing and financial services corporation"
+      groups: ["large", "us_equities", "financials"]
+
+    - ticker: "AXP"
+      full_name: "American Express Company"
+      description: "Multinational credit card and charge card financial services corporation"
+      groups: ["large", "us_equities", "financials"]
+
+    - ticker: "GS"
+      full_name: "The Goldman Sachs Group Inc."
+      description: "Multinational investment banking and institutional securities firm"
+      groups: ["large", "us_equities", "financials"]
+
+    - ticker: "MS"
+      full_name: "Morgan Stanley"
+      description: "Multinational wealth management and investment banking institution"
+      groups: ["large", "us_equities", "financials"]
+
+    - ticker: "BA"
+      full_name: "The Boeing Company"
+      description: "Commercial airplanes, defense, and aerospace corporation"
+      groups: ["large", "us_equities", "industrials"]
+
+    - ticker: "LMT"
+      full_name: "Lockheed Martin Corporation"
+      description: "Aerospace, military defense, and security technology company"
+      groups: ["large", "us_equities", "industrials"]
+
+    - ticker: "CAT"
+      full_name: "Caterpillar Inc."
+      description: "Construction, mining machinery, and heavy industrial equipment manufacturer"
+      groups: ["large", "us_equities", "industrials"]
+
+    - ticker: "DE"
+      full_name: "Deere & Company"
+      description: "Agricultural, forestry, and construction machinery manufacturer"
+      groups: ["large", "us_equities", "industrials"]
+
+    - ticker: "XOM"
+      full_name: "Exxon Mobil Corporation"
+      description: "Multinational integrated oil, natural gas, and petrochemicals corporation"
+      groups: ["large", "us_equities", "energy"]
+
+    - ticker: "CVX"
+      full_name: "Chevron Corporation"
+      description: "Multinational upstream and downstream oil and energy corporation"
+      groups: ["large", "us_equities", "energy"]
+
+    - ticker: "ABT"
+      full_name: "Abbott Laboratories"
+      description: "Multinational medical devices, diagnostics, and healthcare company"
+      groups: ["large", "us_equities", "healthcare"]
+
+    - ticker: "MDT"
+      full_name: "Medtronic plc"
+      description: "Global medical device and healthcare technology company"
+      groups: ["large", "us_equities", "healthcare"]
+
+    - ticker: "BMY"
+      full_name: "Bristol-Myers Squibb Company"
+      description: "Multinational biopharmaceutical and oncology drug company"
+      groups: ["large", "us_equities", "healthcare"]
+
+    - ticker: "AMGN"
+      full_name: "Amgen Inc."
+      description: "Multinational biotechnology and therapeutics company"
+      groups: ["large", "us_equities", "healthcare"]
+
+    - ticker: "GILD"
+      full_name: "Gilead Sciences Inc."
+      description: "Antiviral and biopharmaceutical research company"
+      groups: ["large", "us_equities", "healthcare"]
+
+    - ticker: "TXN"
+      full_name: "Texas Instruments Incorporated"
+      description: "Analog and embedded processing semiconductor manufacturer"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "QCOM"
+      full_name: "Qualcomm Incorporated"
+      description: "Wireless telecommunications and mobile system-on-chip semiconductor company"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "AVGO"
+      full_name: "Broadcom Inc."
+      description: "Networking semiconductor and enterprise infrastructure software company"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "ADBE"
+      full_name: "Adobe Inc."
+      description: "Creative multimedia and digital marketing cloud software company"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "CRM"
+      full_name: "Salesforce, Inc."
+      description: "Enterprise cloud customer relationship management software company"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "INTU"
+      full_name: "Intuit Inc."
+      description: "Accounting, tax preparation, and small-business financial software company"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "PYPL"
+      full_name: "PayPal Holdings Inc."
+      description: "Online payments system and digital financial technology company"
+      groups: ["large", "us_equities", "financials"]
+
+    - ticker: "SQ"
+      full_name: "Block, Inc."
+      description: "Merchant payment processing and digital financial services company"
+      groups: ["large", "us_equities", "financials"]
+
+    - ticker: "UBER"
+      full_name: "Uber Technologies Inc."
+      description: "Global ride-hailing, food delivery, and freight mobility platform"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "LYFT"
+      full_name: "Lyft, Inc."
+      description: "North American ride-sharing and urban mobility platform"
+      groups: ["large", "us_equities", "tech"]
+
+    - ticker: "ABNB"
+      full_name: "Airbnb, Inc."
+      description: "Online marketplace for short-term lodging and travel experiences"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "BKNG"
+      full_name: "Booking Holdings Inc."
+      description: "Online travel agency and hotel reservation technology company"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "EXPE"
+      full_name: "Expedia Group Inc."
+      description: "Online travel shopping and airline/hotel booking platform"
+      groups: ["large", "us_equities", "consumer"]
+
+    - ticker: "VOD"
+      full_name: "Vodafone Group Plc"
+      description: "Multinational mobile and fixed-line telecommunications company"
+      groups: ["large", "eu_equities", "telecom"]
+
+    - ticker: "BP"
+      full_name: "BP p.l.c."
+      description: "Multinational integrated oil, gas, and energy company"
+      groups: ["large", "eu_equities", "energy"]
+
+    - ticker: "SHEL"
+      full_name: "Shell plc"
+      description: "Multinational oil, liquefied natural gas, and energy corporation"
+      groups: ["large", "eu_equities", "energy"]
+
+    - ticker: "ULVR"
+      full_name: "Unilever PLC"
+      description: "Multinational fast-moving consumer goods and food corporation"
+      groups: ["large", "eu_equities", "consumer"]
+
+    - ticker: "HSBA"
+      full_name: "HSBC Holdings plc"
+      description: "Multinational universal bank and financial services group"
+      groups: ["large", "eu_equities", "financials"]
+
+    - ticker: "RIO"
+      full_name: "Rio Tinto Group"
+      description: "Multinational iron ore, copper, and metals mining corporation"
+      groups: ["large", "global_equities", "materials"]
+
+    - ticker: "BHP"
+      full_name: "BHP Group Limited"
+      description: "Multinational mining, metals, and petroleum resources company"
+      groups: ["large", "global_equities", "materials"]
+
+    - ticker: "CBA"
+      full_name: "Commonwealth Bank of Australia"
+      description: "Australian multinational commercial and retail bank"
+      groups: ["large", "global_equities", "financials"]
+
+    - ticker: "RY"
+      full_name: "Royal Bank of Canada"
+      description: "Canadian multinational banking and capital markets corporation"
+      groups: ["large", "global_equities", "financials"]
+
+    - ticker: "TD"
+      full_name: "The Toronto-Dominion Bank"
+      description: "North American retail and commercial banking corporation"
+      groups: ["large", "global_equities", "financials"]

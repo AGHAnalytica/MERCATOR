@@ -41,25 +41,31 @@ class UpperPathAnalyzer(BaseAnalyzer):
           LLM summary generation.
     """
 
-    def __init__(self, instruments_path: str = str(config.paths.input.instruments)):
-        """Initialize the analyzer and load the valid instrument universe from CSV.
+    def __init__(
+        self,
+        instruments_path: str | None = None,
+        group: str | None = None,
+    ):
+        """Initialize the analyzer and load the valid instrument universe.
 
         Args:
-            instruments_path: Path to the instruments CSV file (``ticker``,
-                ``full_name``).
+            instruments_path: Optional path to an instruments CSV file (``ticker``,
+                ``full_name``). When ``None``, loads from ``config.instruments``.
+            group: Optional group label in ``configs/instruments.yaml`` (e.g.
+                ``"sample"``, ``"large"``).
         """
         super().__init__()
         (
             self.instruments_df,
             self.valid_tickers,
             self.available_instruments,
-        ) = load_instrument_universe(instruments_path)
+        ) = load_instrument_universe(instruments_path, group=group)
         self._mapping_failures: list[str] = []
 
     @classmethod
-    def build_default(cls) -> "UpperPathAnalyzer":
+    def build_default(cls, group: str | None = None) -> "UpperPathAnalyzer":
         """Construct a default :class:`UpperPathAnalyzer` from config."""
-        return cls(str(config.paths.input.instruments))
+        return cls(group=group)
 
     def map_topics(self, topics_df: pd.DataFrame) -> list[list[dict[str, Any]]]:
         """Map each topic row in ``topics_df`` to its impacted instruments and quantized

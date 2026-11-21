@@ -76,9 +76,12 @@ def build_universe_instruments_csv(
         if {"ticker", "full_name"}.issubset(existing.columns):
             frames.append(existing[["ticker", "full_name"]])
 
+    cfg_df = config.instruments.to_dataframe(group="large")
+    if not cfg_df.empty:
+        frames.append(cfg_df[["ticker", "full_name"]])
+
     if not frames:
-        fallback = pd.read_csv(config.paths.input.instruments)
-        return Path(config.paths.input.instruments) if fallback.empty else dest
+        return dest
 
     combined = pd.concat(frames, ignore_index=True)
     combined["ticker"] = combined["ticker"].astype(str).str.strip().str.upper()
@@ -125,15 +128,16 @@ class HistoricalReplayer:
         cls,
         *,
         instruments_path: str | Path | None = None,
+        group: str = "large",
         feature_store_path: str | Path | None = None,
         signal_log_path: str | Path | None = None,
     ) -> "HistoricalReplayer":
         """Construct a production :class:`HistoricalReplayer` wired to historical paths.
 
         Args:
-            instruments_path: Optional instruments CSV path (defaults to
-                ``config.paths.input.instruments_large`` if present, else
-                ``config.paths.input.instruments``).
+            instruments_path: Optional instruments CSV path override.
+            group: Instrument group label in ``configs/instruments.yaml`` (defaults to
+                ``"large"``).
             feature_store_path: Path to the unpruned historical feature store Parquet.
             signal_log_path: Path to the historical signals log Parquet.
 
@@ -141,12 +145,7 @@ class HistoricalReplayer:
             Configured :class:`HistoricalReplayer` instance.
         """
         replay_cfg = config.backtesting.replay
-        default_inst = (
-            config.paths.input.instruments_large
-            if config.paths.input.instruments_large.exists()
-            else config.paths.input.instruments
-        )
-        inst_str = str(instruments_path or default_inst)
+        inst_str = str(instruments_path) if instruments_path is not None else None
         store_path = str(feature_store_path or config.paths.historical.feature_store)
         log_path = str(signal_log_path or config.paths.historical.signal_log)
 
@@ -154,9 +153,9 @@ class HistoricalReplayer:
             path=store_path,
             max_window_hours=float(replay_cfg.retain_window_hours),
         )
-        upper = UpperPathAnalyzer(instruments_path=inst_str)
-        lower = LowerPathAnalyzer(instruments_path=inst_str)
-        macro = MacroOverlayAnalyzer(instruments_path=inst_str)
+        upper = UpperPathAnalyzer(instruments_path=inst_str, group=group)
+        lower = LowerPathAnalyzer(instrument_path=inst_str, group=group)
+        macro = MacroOverlayAnalyzer(instruments_path=inst_str, group=group)
         extractor = TopicExtractor.build_default()
         signal_gen = SignalGenerator.build_default()
         signal_log = SignalLog(path=log_path)

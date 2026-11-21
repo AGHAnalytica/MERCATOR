@@ -68,6 +68,14 @@ nlp\_predictor.config.\_hyperparams.signal module
    :show-inheritance:
    :undoc-members:
 
+nlp\_predictor.config.\_instruments.instruments module
+------------------------------------------------------
+
+.. automodule:: nlp_predictor.config._instruments.instruments
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 nlp\_predictor.config.\_paths.paths module
 ------------------------------------------
 

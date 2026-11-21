@@ -198,7 +198,7 @@ variants = config.severity.variants_list
 
 # Backtesting & PyBroker strategy settings
 start_date = config.backtesting.timeframe.start_date
-macro_etfs = config.backtesting.data.macro_tickers
+macro_etfs = config.instruments.get_tickers("macro_etf")
 hold_bars = config.backtesting.strategy.holding_period_bars
 ```
 

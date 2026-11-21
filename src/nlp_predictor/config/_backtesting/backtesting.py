@@ -26,13 +26,10 @@ class TimeframeConfig(BaseModel):
 
 
 class BacktestingDataConfig(BaseModel):
-    """Storage location and macroeconomic ETF universe for historical price
-    downloads.
-    """
+    """Storage location and pacing settings for historical price downloads."""
 
     market_prices_dir: Path = Path("data/historical/market_prices")
     price_fetch_delay: float = 0.2
-    macro_tickers: list[str] = []
 
     @field_validator("market_prices_dir", mode="before")
     @classmethod
