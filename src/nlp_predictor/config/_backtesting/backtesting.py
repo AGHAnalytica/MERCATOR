@@ -76,7 +76,7 @@ class PyBrokerStrategyConfig(BaseModel):
 
     initial_cash: float = 100_000.0
     fee_mode: str = "order_percent"
-    fee_amount: float = 0.0005
+    fee_amount: float = 0.05
     enable_fractional_shares: bool = False
     position_mode: str = "default"
     max_long_positions: int = 10

@@ -91,12 +91,12 @@ backtesting:
   strategy:
     initial_cash: 100000.0            # Starting portfolio cash in USD (> 0.0)
     # Commission / transaction fee model. Allowed options:
-    # - "order_percent": fee_amount is a fraction of order value (e.g. 0.0005 = 5 bps = 0.05%)
+    # - "order_percent": fee_amount is a percentage of order value (PyBroker divides by 100: 0.05 = 0.05% = 5 bps)
     # - "per_order": flat fee in USD per executed order (e.g. 1.0 = $1.00 per order)
     # - "per_share": fee in USD per traded share (e.g. 0.005 = $0.005 per share)
     # - "none": zero transaction fees
     fee_mode: "order_percent"
-    fee_amount: 0.0005                # Fee magnitude interpreted according to fee_mode
+    fee_amount: 0.05                  # 0.05% (= 5 bps) when fee_mode is "order_percent"
     enable_fractional_shares: false   # true: allow fractional share quantities | false: integer shares only
     # Portfolio directional constraint. Allowed options:
     # - "default": allows both long and short positions (if allow_short is true)

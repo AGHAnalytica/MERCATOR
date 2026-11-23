@@ -425,7 +425,7 @@ def test_pybroker_backtester_executes_and_respects_pit(tmp_path):
     strat_cfg = PyBrokerStrategyConfig(
         initial_cash=100_000.0,
         fee_mode="order_percent",
-        fee_amount=0.0005,
+        fee_amount=0.05,
         max_long_positions=5,
         holding_period_bars=2,
         min_confidence=0.20,

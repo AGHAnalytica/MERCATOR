@@ -239,7 +239,7 @@ hold_bars = config.backtesting.strategy.holding_period_bars
 | `xfinlink.indices` | `["sp500", "ndx100", "djia"]` | `"sp500"`, `"ndx100"`, `"djia"` | Point-in-time indices downloaded by `XfinlinkClient`. |
 | `xfinlink.fundamentals_version` | `"original"` | `"original"`, `"restated"`, `"all"` | `"original"` uses point-in-time as-reported SEC filings (eliminates look-ahead bias). |
 | `strategy.initial_cash` | `100000.0` | `float > 0.0` | Starting portfolio capital in USD for `PyBrokerBacktester`. |
-| `strategy.fee_mode` | `"order_percent"` | `"order_percent"`, `"per_order"`, `"per_share"`, `"none"` | PyBroker transaction fee model (`0.0005` with `"order_percent"` = 5 bps per order). |
+| `strategy.fee_mode` | `"order_percent"` | `"order_percent"`, `"per_order"`, `"per_share"`, `"none"` | PyBroker transaction fee model (`0.05` with `"order_percent"` = 0.05% = 5 bps per order). |
 | `strategy.position_mode` | `"default"` | `"default"`, `"long_only"`, `"short_only"` | Directional portfolio mode. |
 | `strategy.allow_short` | `false` | `true`, `false` | When `true`, `DOWN` signals open short positions; when `false`, `DOWN` signals only exit existing longs. |
 | `strategy.position_sizing` | `"confidence"` | `"confidence"`, `"equal"` | `"confidence"` scales slot weight $(1 / N_{\max})$ by signal `confidence`; `"equal"` uses fixed equal slots. |
