@@ -107,6 +107,7 @@ def load_universe_tickers(
             logger.warning(f"Could not load instruments from {instruments_path}: {e}")
     else:
         tickers.update(config.instruments.get_tickers(group=group))
+        tickers.update(config.instruments.get_tickers(group="macro_etf"))
 
     if not tickers:
         tickers = set(config.instruments.get_tickers(group="macro_etf"))

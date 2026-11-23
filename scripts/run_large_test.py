@@ -27,12 +27,18 @@ logger = logging.getLogger(__name__)
 def _enrich_topics_for_upper_path(
     topics_df: pd.DataFrame, articles_path: str | None = None
 ) -> pd.DataFrame:
-    """Attach source_name and source_weight to extracted topics."""
+    """Attach source_name and case-insensitive source_weight to extracted topics."""
     path = articles_path or str(config.paths.input.articles)
     articles_df = pd.read_csv(path)[["doc_hash", "source_name"]]
 
     enriched = topics_df.merge(articles_df, on="doc_hash", how="left")
-    enriched["source_weight"] = enriched["source_name"].map(config.sources).fillna(1.0)
+    lower_weights = {
+        str(k).strip().lower(): float(v) for k, v in config.sources.items()
+    }
+    normalized_sources = (
+        enriched["source_name"].fillna("").astype(str).str.strip().str.lower()
+    )
+    enriched["source_weight"] = normalized_sources.map(lower_weights).fillna(1.0)
     enriched["date"] = pd.to_datetime(enriched["date"], utc=True)
     return enriched
 

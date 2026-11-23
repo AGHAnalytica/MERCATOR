@@ -207,9 +207,12 @@ class AlpacaNewsFetcher:
                     content or item.get("headline", "") or article_id
                 )
 
+                source_val = (item.get("source") or "").strip()
+                if not source_val and "benzinga.com" in article_url.lower():
+                    source_val = "Benzinga"
                 record = {
                     "doc_hash": doc_hash,
-                    "source": item.get("source", "alpaca"),
+                    "source": source_val or "alpaca",
                     "url": article_url,
                     "date": item.get("created_at"),
                     "title": item.get("headline", ""),

@@ -97,14 +97,12 @@ class PyBrokerBacktester:
         else:
             position_mode = _POSITION_MODE_MAP.get(pos_key, PositionMode.DEFAULT)
 
-        max_short = cfg.max_short_positions if cfg.allow_short else None
         return StrategyConfig(
             initial_cash=float(cfg.initial_cash),
             fee_mode=fee_mode,
             fee_amount=float(cfg.fee_amount),
             enable_fractional_shares=bool(cfg.enable_fractional_shares),
             position_mode=position_mode,
-            max_short_positions=max_short,
             buy_delay=int(cfg.buy_delay),
             sell_delay=int(cfg.sell_delay),
             bootstrap_samples=int(cfg.bootstrap_samples),
@@ -177,6 +175,7 @@ class PyBrokerBacktester:
             shares = ctx.calc_target_shares(target_weight)
             if shares > 0:
                 ctx.buy_shares = shares
+                ctx.long_score = conf
                 if hold_bars > 0:
                     ctx.hold_bars = hold_bars
 
@@ -187,6 +186,7 @@ class PyBrokerBacktester:
                 shares = ctx.calc_target_shares(target_weight)
                 if shares > 0:
                     ctx.sell_shares = shares
+                    ctx.short_score = conf
                     if hold_bars > 0:
                         ctx.hold_bars = hold_bars
 
@@ -239,6 +239,13 @@ class PyBrokerBacktester:
         if int(self.strategy_config.max_long_positions) > 0:
             strategy.set_max_long_positions(
                 int(self.strategy_config.max_long_positions)
+            )
+        if (
+            bool(self.strategy_config.allow_short)
+            and int(self.strategy_config.max_short_positions) > 0
+        ):
+            strategy.set_max_short_positions(
+                int(self.strategy_config.max_short_positions)
             )
         strategy.add_execution(
             None,

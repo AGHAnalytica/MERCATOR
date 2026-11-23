@@ -128,18 +128,59 @@ def generate_doc_hash(text: str) -> str:
     return hashlib.sha256(standardized_text.encode("utf-8")).hexdigest()
 
 
+_URL_DOMAIN_TO_SOURCE: dict[str, str] = {
+    "benzinga.com": "Benzinga",
+    "reuters.com": "Reuters",
+    "cnbc.com": "CNBC",
+    "investing.com": "Investing.com",
+    "ft.com": "Financial Times",
+    "marketwatch.com": "MarketWatch",
+    "finance.yahoo.com": "Yahoo Finance",
+    "seekingalpha.com": "Seeking Alpha",
+}
+
+
+def _infer_source_from_url(url: object) -> str:
+    """Infer a canonical publisher name from an article URL when ``source`` is blank."""
+    if not isinstance(url, str) or not url:
+        return "unknown"
+    lower_url = url.lower()
+    for domain, canonical in _URL_DOMAIN_TO_SOURCE.items():
+        if domain in lower_url:
+            return canonical
+    return "unknown"
+
+
 def normalize_source_column(df: pd.DataFrame) -> pd.DataFrame:
     """Standardize the publisher column name to ``source_name`` across pipelines.
+
+    Normalizes publishers to canonical display names (e.g. ``"benzinga"`` ->
+    ``"Benzinga"``) and infers the publisher from the ``url`` column when
+    ``source_name`` is blank or null so credibility weights and DCIM per-source
+    echo-chamber penalties remain consistent.
 
     Args:
         df: Articles DataFrame that may use either ``source`` or ``source_name``.
 
     Returns:
-        DataFrame copy guaranteed to use ``source_name`` if ``source`` was present.
+        DataFrame copy guaranteed to use ``source_name`` with canonical values.
     """
     if df is None or df.empty:
         return df
     out = df.copy()
     if "source_name" not in out.columns and "source" in out.columns:
         out = out.rename(columns={"source": "source_name"})
+    if "source_name" in out.columns:
+        cleaned = out["source_name"].fillna("").astype(str).str.strip()
+        blank_mask = cleaned == ""
+        if blank_mask.any():
+            if "url" in out.columns:
+                inferred = out.loc[blank_mask, "url"].apply(_infer_source_from_url)
+                cleaned = cleaned.where(~blank_mask, inferred)
+            else:
+                cleaned = cleaned.where(~blank_mask, "unknown")
+        canonical_map = {str(k).strip().lower(): str(k).strip() for k in config.sources}
+        lower_cleaned = cleaned.str.lower()
+        mapped = lower_cleaned.map(canonical_map)
+        out["source_name"] = mapped.fillna(cleaned)
     return out

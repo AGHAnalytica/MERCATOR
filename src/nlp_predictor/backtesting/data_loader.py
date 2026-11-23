@@ -131,13 +131,18 @@ class BacktestDataLoader:
         combined["added_date"] = combined["added_date"].fillna(
             pd.Timestamp("1900-01-01")
         )
-        combined["removed_date"] = combined["removed_date"].fillna(
+        # Aggregate by (ticker, added_date) and take the earliest non-null removed_date
+        # first so an earlier snapshot with removed_date=NaT cannot override a later
+        # snapshot that recorded a concrete removal date.
+        aggregated = (
+            combined.groupby(["ticker", "added_date"], as_index=False)["removed_date"]
+            .min()
+            .reset_index(drop=True)
+        )
+        aggregated["removed_date"] = aggregated["removed_date"].fillna(
             pd.Timestamp("2099-12-31")
         )
-        combined = combined.drop_duplicates(
-            subset=["ticker", "added_date", "removed_date"]
-        ).reset_index(drop=True)
-        return combined
+        return aggregated
 
     def load_ticker_prices(
         self,

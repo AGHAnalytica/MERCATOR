@@ -8,6 +8,7 @@ sources:
   "BBC": 0.85
   "PAP Biznes": 0.85
   "CNBC": 0.8
+  "Benzinga": 0.75
   "Bankier.pl": 0.7
   "MarketWatch": 0.7
   "Yahoo Finance": 0.6

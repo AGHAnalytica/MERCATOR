@@ -599,3 +599,146 @@ def test_build_universe_instruments_csv(tmp_path):
     assert written_path.exists()
     res = pd.read_csv(written_path)
     assert {"AAPL", "MSFT"}.issubset(set(res["ticker"]))
+
+
+def test_pybroker_backtester_ranks_by_confidence_score_not_alphabetical(tmp_path):
+    """Verify ctx.score ranks higher-confidence ZZZZ ahead of alphabetical AAPL."""
+    xfl_dir = tmp_path / "xfinlink_rank"
+    xfl_dir.mkdir(parents=True, exist_ok=True)
+    dates = pd.date_range("2024-01-02", periods=6, freq="B")
+
+    for sym in ("AAPL", "NVDA"):
+        prices = pd.DataFrame(
+            {
+                "ticker": [sym] * len(dates),
+                "date": dates.strftime("%Y-%m-%d"),
+                "open": [100.0 + i for i in range(len(dates))],
+                "high": [102.0 + i for i in range(len(dates))],
+                "low": [99.0 + i for i in range(len(dates))],
+                "close": [101.0 + i for i in range(len(dates))],
+                "adj_close": [101.0 + i for i in range(len(dates))],
+                "volume": [1_000_000] * len(dates),
+            }
+        )
+        prices.to_parquet(xfl_dir / f"prices_{sym}_daily.parquet", index=False)
+
+    # Both AAPL and NVDA are active in S&P 500
+    pd.DataFrame(
+        [
+            {"ticker": "AAPL", "added_date": "2010-01-01", "removed_date": None},
+            {"ticker": "NVDA", "added_date": "2010-01-01", "removed_date": None},
+        ]
+    ).to_parquet(xfl_dir / "constituents_sp500_latest.parquet", index=False)
+
+    # AAPL is alphabetically first with lower confidence (0.40); NVDA has 0.95
+    signals_df = pd.DataFrame(
+        [
+            {
+                "tick_id": "t1",
+                "tick_time": f"{dates[0].strftime('%Y-%m-%d')} 14:00:00",
+                "variant": "dcim_16h",
+                "instrument": "AAPL",
+                "signal": "UP",
+                "confidence": 0.40,
+                "instrument_severity": 0.40,
+                "macro_context": "NONE",
+                "n_topics": 1,
+                "topic_ids": ["id1"],
+                "rationale": "Low confidence AAPL",
+            },
+            {
+                "tick_id": "t1",
+                "tick_time": f"{dates[0].strftime('%Y-%m-%d')} 14:00:00",
+                "variant": "dcim_16h",
+                "instrument": "NVDA",
+                "signal": "UP",
+                "confidence": 0.95,
+                "instrument_severity": 0.95,
+                "macro_context": "AGREE",
+                "n_topics": 3,
+                "topic_ids": ["id2"],
+                "rationale": "High confidence NVDA",
+            },
+        ]
+    )
+
+    loader = BacktestDataLoader(
+        xfinlink_dir=xfl_dir,
+        market_prices_dir=tmp_path / "mp",
+        universe_index="sp500",
+    )
+    strat_cfg = PyBrokerStrategyConfig(
+        initial_cash=100_000.0,
+        max_long_positions=1,
+        holding_period_bars=2,
+        min_confidence=0.20,
+        position_sizing="equal",
+        max_position_weight=1.0,
+        enforce_point_in_time_universe=True,
+        exit_on_last_bar=True,
+    )
+    backtester = PyBrokerBacktester(
+        data_loader=loader,
+        strategy_config=strat_cfg,
+        start_date="2024-01-01",
+        end_date="2024-01-15",
+    )
+    output = backtester.run_variant("dcim_16h", signals_df=signals_df)
+    traded_symbols = set(output.orders_df["symbol"].unique())
+    assert traded_symbols == {"NVDA"}
+
+
+def test_normalize_source_column_infers_publisher_from_url_when_blank():
+    """Verify blank historical Alpaca source strings resolve from article URL."""
+    from nlp_predictor.preprocessing.clean_data import normalize_source_column
+
+    raw_df = pd.DataFrame(
+        [
+            {
+                "doc_hash": "h1",
+                "source": "",
+                "url": "https://www.benzinga.com/node/5891666",
+            },
+            {
+                "doc_hash": "h2",
+                "source": "benzinga",
+                "url": "https://www.benzinga.com/node/5284545",
+            },
+            {
+                "doc_hash": "h3",
+                "source": "",
+                "url": "https://unknown-publisher.org/story",
+            },
+        ]
+    )
+    normalized = normalize_source_column(raw_df)
+    assert list(normalized["source_name"]) == ["Benzinga", "Benzinga", "unknown"]
+
+
+def test_pit_membership_intervals_min_removed_date_wins_over_null(tmp_path):
+    """Verify an early snapshot with null removed_date does not override removal."""
+    xfl_dir = tmp_path / "xfl_pit"
+    xfl_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        [
+            {
+                "ticker": "OLDCO",
+                "added_date": "2010-01-01",
+                "removed_date": None,
+            },
+            {
+                "ticker": "OLDCO",
+                "added_date": "2010-01-01",
+                "removed_date": "2018-06-15",
+            },
+        ]
+    ).to_parquet(xfl_dir / "index_history_sp500.parquet", index=False)
+
+    loader = BacktestDataLoader(
+        xfinlink_dir=xfl_dir,
+        market_prices_dir=tmp_path / "mp",
+        universe_index="sp500",
+    )
+    intervals = loader.load_membership_intervals()
+    assert len(intervals) == 1
+    assert intervals.iloc[0]["removed_date"] == pd.Timestamp("2018-06-15")

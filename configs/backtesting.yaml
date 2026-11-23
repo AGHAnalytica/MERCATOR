@@ -140,7 +140,7 @@ backtesting:
   replay:
     ingest_batch_size: 250            # TODO!!!: Number of articles processed per LLM checkpoint batch into historical FeatureStore
     tick_frequency: "1D"              # Pandas frequency string for simulated ticks ("1D" = daily, "B" = business days, "6h" = 4x/day)
-    decision_hour_utc: 14             # UTC hour of daily decision tick (14:00 UTC = 09:00 EST, 30 min before US market open)
+    decision_hour_utc: 21             # UTC hour of daily decision tick (21:00 UTC = 16:00 EST at US market close; executed on T+1 via buy_delay=1)
     decision_minute_utc: 0            # UTC minute of daily decision tick (0 - 59)
     retain_window_hours: 1000000.0    # Effectively infinite FeatureStore retention (> 100 years) so historical features are never pruned
     skip_empty_windows: true          # true: skip dates that have zero cached topics in the lookback window

@@ -105,7 +105,7 @@ class HistoricalReplayConfig(BaseModel):
 
     ingest_batch_size: int = 250
     tick_frequency: str = "1D"
-    decision_hour_utc: int = 14
+    decision_hour_utc: int = 21
     decision_minute_utc: int = 0
     retain_window_hours: float = 1_000_000.0
     skip_empty_windows: bool = True

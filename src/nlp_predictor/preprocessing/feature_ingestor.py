@@ -102,10 +102,16 @@ class FeatureIngestor:
         return len(enriched)
 
     def _enrich(self, topics: pd.DataFrame, articles: pd.DataFrame) -> pd.DataFrame:
-        """Join ``source_name`` and ``source_weight`` onto extracted topics."""
+        """Join ``source_name`` and case-insensitive ``source_weight`` onto topics."""
         arts = articles[["doc_hash", "source_name"]].copy()
         out = topics.merge(arts, on="doc_hash", how="left")
-        out["source_weight"] = out["source_name"].map(self.source_weights).fillna(1.0)
+        lower_weights = {
+            str(k).strip().lower(): float(v) for k, v in self.source_weights.items()
+        }
+        normalized_sources = (
+            out["source_name"].fillna("").astype(str).str.strip().str.lower()
+        )
+        out["source_weight"] = normalized_sources.map(lower_weights).fillna(1.0)
         out["date"] = pd.to_datetime(out["date"], utc=True)
         return out
 
@@ -144,4 +150,4 @@ if __name__ == "__main__":
         n = FeatureIngestor.build_default().ingest(scraped)
         logger.info(f"Cached {n} new topic row(s).")
     except Exception as e:
-        logger.error(f"FeatureIngestor test failed: {e}", exc_info=True)
+        logger.exception(f"FeatureIngestor test failed: {e}")

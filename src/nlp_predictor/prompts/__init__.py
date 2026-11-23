@@ -105,13 +105,13 @@ PROMPTS = {
 
         ### Example 1 (broad macro)
         Topic: "Federal Reserve signals more interest-rate hikes"
-        -> SPY = -0.5 (higher-for-longer rates weigh on the broad equity market)
-        -> EURUSD = -0.5 (tighter Fed policy lifts the dollar, pressuring EUR/USD)
-        Do NOT map this to individual technology or consumer stocks.
+        -> Return an empty list [] unless a rate-sensitive stock or bank is specifically
+           analyzed in the topic. Broad macro narratives are captured by the lower path.
 
-        ### Example 2 (specific commodity)
-        Topic: "OPEC+ announces a surprise oil production cut"
-        -> OIL = +1.0 (tighter crude supply pushes oil prices up)
+        ### Example 2 (sector / commodity producer)
+        Topic: "OPEC+ announces a surprise oil production cut lifting crude prices"
+        -> XOM = +0.5 (higher crude prices boost upstream revenue for Exxon Mobil)
+        -> CVX = +0.5 (higher crude prices benefit Chevron's production margins)
 
         ### Example 3 (company-specific)
         Topic: "Apple hit with an antitrust lawsuit over the App Store"

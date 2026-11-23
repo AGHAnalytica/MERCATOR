@@ -106,13 +106,19 @@ def test_instruments_config_groups_and_uniqueness():
     macro_etf_tickers = config.instruments.get_tickers(group="macro_etf")
     all_tickers = config.instruments.get_tickers(group="all")
 
-    assert len(sample_tickers) >= 9
+    assert len(sample_tickers) == 10
     assert len(macro_etf_tickers) == 27
-    assert len(large_tickers) >= len(sample_tickers)
+    assert len(large_tickers) == 71
     assert set(sample_tickers).issubset(set(large_tickers))
-    assert set(macro_etf_tickers).issubset(set(large_tickers))
+    # Macro ETFs are strictly separate from the tradable equity groups
+    assert set(macro_etf_tickers).isdisjoint(set(sample_tickers))
+    assert set(macro_etf_tickers).isdisjoint(set(large_tickers))
+    # No European/ambiguous ticker collisions
+    assert {"DTE", "ADS", "BAS", "SIE"}.isdisjoint(set(all_tickers))
     assert len(all_tickers) == len(set(all_tickers))
-    assert {"SPY", "USO", "GLD", "TLT", "AAPL", "NVDA"}.issubset(set(sample_tickers))
+    assert {"AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "JPM", "XOM"}.issubset(
+        set(sample_tickers)
+    )
 
     df, valid_set, mapping = load_instrument_universe(group="sample")
     assert list(df.columns) == ["ticker", "full_name", "description"]
