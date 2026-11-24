@@ -1,13 +1,13 @@
 # AGH Analytica — NLP Predictor
 ### **Dual-Path Financial News NLP & Quantitative Signal Generation Pipeline**
 
-[![Status](https://img.shields.io/badge/Status-Active-success?style=flat-square)](https://github.com/AGHAnalytica/NLP_predictor)
-[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![OpenAI](https://img.shields.io/badge/LLM-OpenAI-412991?style=flat-square)](https://platform.openai.com/)
-[![PyBroker](https://img.shields.io/badge/Backtest-PyBroker-FF6F00?style=flat-square)](https://www.pybroker.com/)
-[![uv](https://img.shields.io/badge/uv-Astral-DE5FE9?style=flat-square&logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
-[![Sphinx](https://img.shields.io/badge/Docs-Sphinx-000000?style=flat-square&logo=sphinx&logoColor=white)](https://www.sphinx-doc.org/)
-[![Wiki](https://img.shields.io/badge/Wiki-Documentation-0969DA?style=flat-square&logo=github&logoColor=white)](https://github.com/AGHAnalytica/NLP_predictor/wiki)
+[![Status](https://img.shields.io/badge/Status-Active-0077B5?style=flat-square&labelColor=2f3436)](https://github.com/AGHAnalytica/NLP_predictor)
+[![Python](https://img.shields.io/badge/Python-3.11+-0077B5?style=flat-square&labelColor=2f3436&logo=python&logoColor=white)](https://www.python.org/)
+[![OpenAI](https://img.shields.io/badge/LLM-OpenAI-0077B5?style=flat-square&labelColor=2f3436)](https://platform.openai.com/)
+[![PyBroker](https://img.shields.io/badge/Backtest-PyBroker-0077B5?style=flat-square&labelColor=2f3436)](https://www.pybroker.com/)
+[![uv](https://img.shields.io/badge/uv-Astral-0077B5?style=flat-square&labelColor=2f3436&logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
+[![Sphinx](https://img.shields.io/badge/Docs-Sphinx-0077B5?style=flat-square&labelColor=2f3436&logo=sphinx&logoColor=white)](https://www.sphinx-doc.org/)
+[![Wiki](https://img.shields.io/badge/Wiki-Documentation-0077B5?style=flat-square&labelColor=2f3436&logo=github&logoColor=white)](https://github.com/AGHAnalytica/NLP_predictor/wiki)
 
 Project developed by the **[AGH Analytica Student Research Group](https://analytica.agh.edu.pl/)** @ **[AGH University of Krakow](https://www.agh.edu.pl/)**
 
@@ -17,10 +17,11 @@ Project developed by the **[AGH Analytica Student Research Group](https://analyt
 
 - **[Project Wiki (Developer Guide)](https://github.com/AGHAnalytica/NLP_predictor/wiki)** — Architecture overview, Dual-Path data flow, DCIM mathematical formulas, YAML configuration guide, and CLI execution cookbook.
 - **[API Reference (Sphinx)](https://www.sphinx-doc.org/en/master/)** — Module and class-level documentation generated directly from source docstrings:
-  
+
   ```bash
   uv run sphinx-build -b html -E docs/source docs/build/html
   ```
+
 ---
 # TODO
 ---
@@ -48,6 +49,8 @@ Project developed by the **[AGH Analytica Student Research Group](https://analyt
 | **Maria Klempka** | [![GitHub][github-badge]]()<br>[![LinkedIn][linkedin-badge]]() | — |
 | **Emilia Garb** | [![GitHub][github-badge]]()<br>[![LinkedIn][linkedin-badge]]() | — |
 | **Michał Hałas** | [![GitHub][github-badge]]()<br>[![LinkedIn][linkedin-badge]]() | — |
+| **Paweł Kowalski** | [![GitHub][github-badge]]()<br>[![LinkedIn][linkedin-badge]]() | — |
+| **Julia Lelito** | [![GitHub][github-badge]]()<br>[![LinkedIn][linkedin-badge]]() | — |
 
-[github-badge]: https://img.shields.io/badge/-GitHub-181717?style=flat-square&logo=github&logoColor=white
+[github-badge]: https://img.shields.io/badge/-GitHub-2f3436?style=flat-square&logo=github&logoColor=white
 [linkedin-badge]: https://img.shields.io/badge/in-LinkedIn-0077B5?style=flat-square&labelColor=0077B5
