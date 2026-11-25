@@ -26,20 +26,26 @@ class LowerPathAnalyzer(BaseAnalyzer):
     summarizing clusters via LLM.
     """
 
-    def __init__(self, instrument_path: str | None = None):
+    def __init__(
+        self,
+        instrument_path: str | None = None,
+        group: str | None = None,
+    ):
         """Initialize the lower-path analyzer.
 
         Args:
             instrument_path: Optional path retained for backward compatibility with
                 callers.
+            group: Optional instrument group label from ``configs/instruments.yaml``.
         """
         super().__init__()
-        self.instrument_path = instrument_path or str(config.paths.input.instruments)
+        self.instrument_path = instrument_path
+        self.group = group or config.instruments.default_group
 
     @classmethod
-    def build_default(cls) -> "LowerPathAnalyzer":
+    def build_default(cls, group: str | None = None) -> "LowerPathAnalyzer":
         """Construct a default :class:`LowerPathAnalyzer` instance."""
-        return cls(str(config.paths.input.instruments))
+        return cls(group=group)
 
     def generate_embeddings_batch(self, texts: list[str]) -> list[list[float]]:
         """Generate vector embeddings for ``texts`` in chunks of 100 via the OpenAI
@@ -127,7 +133,7 @@ class LowerPathAnalyzer(BaseAnalyzer):
             try:
                 topics_df["embedding"] = self._generate_embeddings_batch(texts_list)
             except Exception as e:
-                logger.error(f"Failed to generate embeddings: {e}")
+                logger.exception(f"Failed to generate embeddings: {e}")
                 return pd.DataFrame()
 
         logger.info("Clustering global topics using HDBSCAN...")
@@ -144,13 +150,13 @@ class LowerPathAnalyzer(BaseAnalyzer):
             logger.warning("No significant clusters found (all noise).")
             return pd.DataFrame()
 
-        size_threshold = int(config.hyperparams.lower_path.severity_threshold)
+        severity_threshold = float(config.hyperparams.lower_path.severity_threshold)
         candidates: list[tuple[int, pd.DataFrame, float]] = []
         for cluster_id, group in clustered_df.groupby("cluster_id"):
             group = cast(pd.DataFrame, group)
-            if len(group) < size_threshold:
-                continue
             severity = self._calculate_severity(group)
+            if severity < severity_threshold:
+                continue
             candidates.append((int(cluster_id), group, severity))
 
         results = self._parallel_map(
@@ -171,7 +177,7 @@ class LowerPathAnalyzer(BaseAnalyzer):
             parsed_result = self._call_openai_api_with_retry(prompt, GlobalTrend)
             result = parsed_result.model_dump()
         except Exception as e:
-            logger.error(f"Trend generation failed for cluster {cluster_id}: {e}")
+            logger.exception(f"Trend generation failed for cluster {cluster_id}: {e}")
             result = {
                 "title": "Macro aggregation error",
                 "description": "Failed to generate summary.",

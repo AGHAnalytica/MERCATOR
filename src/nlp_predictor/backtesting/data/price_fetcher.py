@@ -15,8 +15,8 @@ from nlp_predictor.config import config
 
 logger = logging.getLogger(__name__)
 
-# Standard macroeconomic ETF proxies loaded from configuration
-DEFAULT_MACRO_TICKERS: list[str] = list(config.backtesting.data.macro_tickers)
+# Standard macroeconomic ETF proxies loaded from unified instrument config
+DEFAULT_MACRO_TICKERS: list[str] = config.instruments.get_tickers(group="macro_etf")
 
 
 def _shift_exclusive_end_date(end_date: str | None) -> str | None:
@@ -127,7 +127,8 @@ class YahooPriceFetcher:
         Fetch OHLCV price history for multiple tickers sequentially with pacing.
 
         Args:
-            tickers: Sequence of ticker symbols (defaults to config macro_tickers).
+            tickers: Sequence of ticker symbols (defaults to ``"macro_etf"`` group in
+                ``config.instruments``).
             start_date: Start date string (defaults to config).
             end_date: End date string (defaults to config).
             delay_seconds: Delay between requests to avoid rate limits.
@@ -137,7 +138,10 @@ class YahooPriceFetcher:
             dict[str, pd.DataFrame]: Mapping of ticker -> DataFrame.
         """
         if tickers is None:
-            tickers = config.backtesting.data.macro_tickers or DEFAULT_MACRO_TICKERS
+            tickers = (
+                config.instruments.get_tickers(group="macro_etf")
+                or DEFAULT_MACRO_TICKERS
+            )
         start_date = start_date or config.backtesting.timeframe.start_date
         end_date = end_date or config.backtesting.timeframe.end_date
         delay = (

@@ -27,16 +27,18 @@ logger = logging.getLogger(__name__)
 def _enrich_topics_for_upper_path(
     topics_df: pd.DataFrame, articles_path: str | None = None
 ) -> pd.DataFrame:
-    """Attach source_name and source_weight to extracted topics."""
+    """Attach source_name and case-insensitive source_weight to extracted topics."""
     path = articles_path or str(config.paths.input.articles)
     articles_df = pd.read_csv(path)[["doc_hash", "source_name"]]
-    weights_df = pd.read_csv(config.paths.input.weights)[
-        ["source_name", "source_weight"]
-    ]
 
     enriched = topics_df.merge(articles_df, on="doc_hash", how="left")
-    enriched = enriched.merge(weights_df, on="source_name", how="left")
-    enriched["source_weight"] = enriched["source_weight"].fillna(1.0)
+    lower_weights = {
+        str(k).strip().lower(): float(v) for k, v in config.sources.items()
+    }
+    normalized_sources = (
+        enriched["source_name"].fillna("").astype(str).str.strip().str.lower()
+    )
+    enriched["source_weight"] = normalized_sources.map(lower_weights).fillna(1.0)
     enriched["date"] = pd.to_datetime(enriched["date"], utc=True)
     return enriched
 
@@ -87,13 +89,12 @@ def main() -> None:
         topics = _refresh_dates(topics)
         logger.info("Refreshed topic timestamps so the batch looks freshly scraped.")
 
-    inst_path = str(config.paths.input.instruments)
     enriched = _enrich_topics_for_upper_path(topics, articles_path=large_articles_path)
-    instruments = UpperPathAnalyzer(inst_path).process_data(enriched)
+    instruments = UpperPathAnalyzer(group="large").process_data(enriched)
     instruments.to_csv(config.paths.output.instrument_trends_large_csv, index=False)
     logger.info(f"====== [3/5] {len(instruments)} instrument trends ======")
 
-    macro = LowerPathAnalyzer(inst_path).process_data(topics.copy())
+    macro = LowerPathAnalyzer(group="large").process_data(topics.copy())
     macro.to_csv(config.paths.output.global_trends_large_csv, index=False)
     logger.info(f"====== [4/5] {len(macro)} macro trends ======")
 

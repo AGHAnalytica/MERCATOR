@@ -32,14 +32,16 @@ class FeatureIngestor:
         extractor: TopicExtractor,
         upper: UpperPathAnalyzer,
         lower: LowerPathAnalyzer,
-        weights_path: str = str(config.paths.input.weights),
+        source_weights: dict[str, float] | None = None,
     ) -> None:
         """Initialize the feature ingestor with pipeline collaborators."""
         self.store = store
         self.extractor = extractor
         self.upper = upper
         self.lower = lower
-        self.weights_path = weights_path
+        self.source_weights = (
+            source_weights if source_weights is not None else dict(config.sources)
+        )
 
     @classmethod
     def build_default(cls) -> "FeatureIngestor":
@@ -100,24 +102,18 @@ class FeatureIngestor:
         return len(enriched)
 
     def _enrich(self, topics: pd.DataFrame, articles: pd.DataFrame) -> pd.DataFrame:
-        """Join ``source_name`` and ``source_weight`` onto extracted topics."""
+        """Join ``source_name`` and case-insensitive ``source_weight`` onto topics."""
         arts = articles[["doc_hash", "source_name"]].copy()
         out = topics.merge(arts, on="doc_hash", how="left")
-        out = out.merge(self._weights(), on="source_name", how="left")
-        out["source_weight"] = out["source_weight"].fillna(1.0)
+        lower_weights = {
+            str(k).strip().lower(): float(v) for k, v in self.source_weights.items()
+        }
+        normalized_sources = (
+            out["source_name"].fillna("").astype(str).str.strip().str.lower()
+        )
+        out["source_weight"] = normalized_sources.map(lower_weights).fillna(1.0)
         out["date"] = pd.to_datetime(out["date"], utc=True)
         return out
-
-    def _weights(self) -> pd.DataFrame:
-        """Load publisher credibility weights CSV, or return an empty DataFrame on
-        missing
-        file.
-        """
-        try:
-            return pd.read_csv(self.weights_path)[["source_name", "source_weight"]]
-        except (FileNotFoundError, KeyError, ValueError):
-            logger.warning("Ingest: source weights unavailable; defaulting to 1.0.")
-            return pd.DataFrame(columns=["source_name", "source_weight"])
 
     def _embed(self, enriched: pd.DataFrame) -> list[list[float]]:
         """Batch-embed topics via :class:`LowerPathAnalyzer`."""
@@ -154,4 +150,4 @@ if __name__ == "__main__":
         n = FeatureIngestor.build_default().ingest(scraped)
         logger.info(f"Cached {n} new topic row(s).")
     except Exception as e:
-        logger.error(f"FeatureIngestor test failed: {e}", exc_info=True)
+        logger.exception(f"FeatureIngestor test failed: {e}")

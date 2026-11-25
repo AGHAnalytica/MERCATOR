@@ -3,6 +3,13 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
+from nlp_predictor.backtesting import (
+    PYBROKER_PANEL_COLUMNS,
+    BacktestDataLoader,
+    HistoricalReplayer,
+    PyBrokerBacktester,
+    build_universe_instruments_csv,
+)
 from nlp_predictor.backtesting.data.alpaca_news import (
     AlpacaNewsFetcher,
     _format_rfc3339,
@@ -19,7 +26,19 @@ from nlp_predictor.backtesting.data.price_fetcher import (
     _shift_exclusive_end_date,
 )
 from nlp_predictor.config import config
-from nlp_predictor.config._backtesting import BacktestingConfig, TimeframeConfig
+from nlp_predictor.config._backtesting import (
+    BacktestingConfig,
+    HistoricalReplayConfig,
+    PyBrokerStrategyConfig,
+    TimeframeConfig,
+)
+from nlp_predictor.lower_path.macro_overlay import MacroOverlay
+from nlp_predictor.preprocessing.feature_ingestor import FeatureIngestor
+from nlp_predictor.preprocessing.feature_store import FeatureStore
+from nlp_predictor.signal.signal_generator import SignalGenerator
+from nlp_predictor.signal.signal_log import SignalLog
+from nlp_predictor.tick.tick_runner import TickRunner
+from nlp_predictor.upper_path.upper_path_analyzer import UpperPathAnalyzer
 
 
 def test_backtesting_config_loaded():
@@ -29,7 +48,7 @@ def test_backtesting_config_loaded():
     assert config.backtesting.timeframe.start_date == "2020-01-01"
     assert config.backtesting.timeframe.end_date == "2025-12-31"
     assert isinstance(config.backtesting.data.market_prices_dir, Path)
-    assert "SPY" in config.backtesting.data.macro_tickers
+    assert "SPY" in config.instruments.get_tickers(group="macro_etf")
     assert isinstance(config.paths.historical.xfinlink, Path)
     assert isinstance(config.paths.historical.news_filtered, Path)
     assert config.backtesting.alpaca.page_limit == 50
@@ -260,3 +279,466 @@ def test_filter_historical_news_pipeline(tmp_path):
     assert len(filtered) == 1
     assert filtered.iloc[0]["title"] == "Apple Expands Supply Chain"
     assert out_file.exists()
+
+
+def _create_synthetic_backtest_fixtures(tmp_path: Path) -> tuple[Path, pd.DataFrame]:
+    """Create synthetic Xfinlink Parquet prices, PIT index history, and signals."""
+    xfl_dir = tmp_path / "xfinlink"
+    xfl_dir.mkdir(parents=True, exist_ok=True)
+
+    dates = pd.date_range("2024-01-02", periods=10, freq="B")
+    aapl_prices = pd.DataFrame(
+        {
+            "ticker": ["AAPL"] * len(dates),
+            "date": dates.strftime("%Y-%m-%d"),
+            "open": [100.0 + i * 2.0 for i in range(len(dates))],
+            "high": [102.0 + i * 2.0 for i in range(len(dates))],
+            "low": [99.0 + i * 2.0 for i in range(len(dates))],
+            "close": [101.0 + i * 2.0 for i in range(len(dates))],
+            "adj_close": [101.0 + i * 2.0 for i in range(len(dates))],
+            "volume": [1_000_000] * len(dates),
+        }
+    )
+    aapl_prices.to_parquet(xfl_dir / "prices_AAPL_daily.parquet", index=False)
+
+    msft_prices = pd.DataFrame(
+        {
+            "ticker": ["MSFT"] * len(dates),
+            "date": dates.strftime("%Y-%m-%d"),
+            "open": [200.0 - i * 2.0 for i in range(len(dates))],
+            "high": [202.0 - i * 2.0 for i in range(len(dates))],
+            "low": [198.0 - i * 2.0 for i in range(len(dates))],
+            "close": [199.0 - i * 2.0 for i in range(len(dates))],
+            "adj_close": [199.0 - i * 2.0 for i in range(len(dates))],
+            "volume": [800_000] * len(dates),
+        }
+    )
+    msft_prices.to_parquet(xfl_dir / "prices_MSFT_daily.parquet", index=False)
+
+    # AAPL is in index the whole period; MSFT was removed before 2024
+    constituents = pd.DataFrame(
+        [
+            {
+                "ticker": "AAPL",
+                "added_date": "2010-01-01",
+                "removed_date": None,
+            },
+            {
+                "ticker": "MSFT",
+                "added_date": "2010-01-01",
+                "removed_date": "2023-12-31",
+            },
+        ]
+    )
+    constituents.to_parquet(
+        xfl_dir / "constituents_sp500_latest.parquet",
+        index=False,
+    )
+
+    signals_df = pd.DataFrame(
+        [
+            {
+                "tick_id": "t1",
+                "tick_time": f"{dates[0].strftime('%Y-%m-%d')} 14:30:00",
+                "variant": "dcim_16h",
+                "instrument": "AAPL",
+                "signal": "UP",
+                "confidence": 0.85,
+                "instrument_severity": 0.75,
+                "macro_context": "AGREE",
+                "n_topics": 4,
+                "topic_ids": ["id1"],
+                "rationale": "Strong bullish consensus",
+            },
+            {
+                "tick_id": "t1",
+                "tick_time": f"{dates[0].strftime('%Y-%m-%d')} 14:30:00",
+                "variant": "dcim_16h",
+                "instrument": "MSFT",
+                "signal": "UP",
+                "confidence": 0.90,
+                "instrument_severity": 0.80,
+                "macro_context": "AGREE",
+                "n_topics": 3,
+                "topic_ids": ["id2"],
+                "rationale": "Removed from index before 2024",
+            },
+            {
+                "tick_id": "t2",
+                "tick_time": f"{dates[3].strftime('%Y-%m-%d')} 16:00:00",
+                "variant": "baseline_16h",
+                "instrument": "AAPL",
+                "signal": "UP",
+                "confidence": 0.60,
+                "instrument_severity": 0.55,
+                "macro_context": "NONE",
+                "n_topics": 2,
+                "topic_ids": ["id3"],
+                "rationale": "Baseline signal",
+            },
+        ]
+    )
+    return xfl_dir, signals_df
+
+
+def test_backtest_data_loader_pit_and_panel_assembly(tmp_path):
+    xfl_dir, signals_df = _create_synthetic_backtest_fixtures(tmp_path)
+    log_path = tmp_path / "signals_log.parquet"
+    sig_log = SignalLog(path=str(log_path))
+    sig_log.append(signals_df)
+
+    loader = BacktestDataLoader(
+        xfinlink_dir=xfl_dir,
+        market_prices_dir=tmp_path / "market_prices",
+        signal_log=sig_log,
+        universe_index="sp500",
+    )
+
+    panel = loader.build_pybroker_dataframe(
+        variant="dcim_16h",
+        start_date="2024-01-01",
+        end_date="2024-01-31",
+        enforce_point_in_time=True,
+    )
+
+    assert list(panel.columns) == PYBROKER_PANEL_COLUMNS
+    assert set(panel["symbol"].unique()) == {"AAPL", "MSFT"}
+
+    aapl_rows = panel[panel["symbol"] == "AAPL"]
+    msft_rows = panel[panel["symbol"] == "MSFT"]
+    assert (aapl_rows["in_index"] == 1).all()
+    assert (msft_rows["in_index"] == 0).all()
+
+    first_aapl = aapl_rows.iloc[0]
+    assert first_aapl["signal_dir"] == 1
+    assert first_aapl["confidence"] == 0.85
+
+
+def test_pybroker_backtester_executes_and_respects_pit(tmp_path):
+    xfl_dir, signals_df = _create_synthetic_backtest_fixtures(tmp_path)
+    loader = BacktestDataLoader(
+        xfinlink_dir=xfl_dir,
+        market_prices_dir=tmp_path / "market_prices",
+        universe_index="sp500",
+    )
+
+    strat_cfg = PyBrokerStrategyConfig(
+        initial_cash=100_000.0,
+        fee_mode="order_percent",
+        fee_amount=0.05,
+        max_long_positions=5,
+        holding_period_bars=2,
+        min_confidence=0.20,
+        position_sizing="confidence",
+        max_position_weight=0.25,
+        enforce_point_in_time_universe=True,
+        exit_on_last_bar=True,
+    )
+    backtester = PyBrokerBacktester(
+        data_loader=loader,
+        strategy_config=strat_cfg,
+        start_date="2024-01-01",
+        end_date="2024-01-31",
+    )
+
+    output = backtester.run_variant("dcim_16h", signals_df=signals_df)
+
+    assert output.variant == "dcim_16h"
+    assert not output.metrics_df.empty
+    assert "total_return_pct" in output.metrics
+    assert "sharpe" in output.metrics
+    assert output.metrics["trade_count"] >= 1.0
+    assert output.metrics["end_market_value"] > 100_000.0
+
+    # MSFT was excluded by point-in-time index check; only AAPL should be traded
+    traded_symbols = set(output.orders_df["symbol"].unique())
+    assert traded_symbols == {"AAPL"}
+
+    # Multi-variant summary run
+    summary_df = backtester.run_all_variants(
+        signals_df=signals_df,
+        save_outputs=False,
+    )
+    assert len(summary_df) == 2
+    assert set(summary_df["variant"]) == {"baseline_16h", "dcim_16h"}
+
+
+def test_historical_replayer_no_pruning_and_chronological_replay(tmp_path):
+    store_path = tmp_path / "hist_features.parquet"
+    log_path = tmp_path / "hist_signals.parquet"
+
+    replay_cfg = HistoricalReplayConfig(
+        ingest_batch_size=2,
+        tick_frequency="1D",
+        decision_hour_utc=14,
+        decision_minute_utc=0,
+        retain_window_hours=1_000_000.0,
+        skip_empty_windows=True,
+    )
+    store = FeatureStore(
+        path=str(store_path),
+        max_window_hours=replay_cfg.retain_window_hours,
+    )
+
+    # Fake collaborators avoiding live OpenAI API calls
+    fake_extractor = MagicMock()
+    fake_extractor.extract_topics.side_effect = lambda df: pd.DataFrame(
+        [
+            {
+                "doc_hash": row["doc_hash"],
+                "topic_id": f"tid_{row['doc_hash']}",
+                "topic_name": row["title"],
+                "topic_description": row["content"],
+                "date": row["date"],
+            }
+            for row in df.to_dict(orient="records")
+        ]
+    )
+
+    fake_lower = MagicMock()
+    fake_lower.generate_embeddings_batch.side_effect = lambda texts: [
+        [0.1, 0.2, 0.3] for _ in texts
+    ]
+    fake_lower.process_data.return_value = pd.DataFrame()
+
+    fake_upper = UpperPathAnalyzer.__new__(UpperPathAnalyzer)
+    fake_upper.map_topics = MagicMock(
+        side_effect=lambda df: [
+            [{"instrument": "AAPL", "sentiment": 1.0}] for _ in range(len(df))
+        ]
+    )
+
+    fake_macro = MagicMock()
+    fake_macro.build.return_value = MacroOverlay()
+
+    signal_log = SignalLog(path=str(log_path))
+    ingestor = FeatureIngestor(
+        store=store,
+        extractor=fake_extractor,
+        upper=fake_upper,
+        lower=fake_lower,
+        source_weights={"benzinga": 0.9},
+    )
+    tick_runner = TickRunner(
+        store=store,
+        upper=fake_upper,
+        lower=fake_lower,
+        macro=fake_macro,
+        signal=SignalGenerator.build_default(),
+        log=signal_log,
+        variants=[
+            {
+                "name": "dcim_16h",
+                "model": "dcim",
+                "window_hours": 16.0,
+                "params": {
+                    "half_life_hours": 12.0,
+                    "beta_penalty": 0.2,
+                    "gamma_consensus": 0.3,
+                    "delta_velocity": 0.25,
+                    "kappa_scale": 0.7,
+                    "recent_window_hours": 1.5,
+                },
+            }
+        ],
+    )
+    replayer = HistoricalReplayer(
+        store=store,
+        ingestor=ingestor,
+        tick_runner=tick_runner,
+        signal_log=signal_log,
+        replay_config=replay_cfg,
+    )
+
+    # Create two articles 3 years apart to verify 36h pruning preserves old articles
+    articles_df = pd.DataFrame(
+        [
+            {
+                "doc_hash": "h_2021",
+                "source": "benzinga",
+                "date": "2021-03-10T10:00:00Z",
+                "title": "Apple 2021 launch",
+                "content": "Strong 2021 hardware release.",
+            },
+            {
+                "doc_hash": "h_2024",
+                "source": "benzinga",
+                "date": "2024-03-10T10:00:00Z",
+                "title": "Apple 2024 launch",
+                "content": "Strong 2024 AI release.",
+            },
+        ]
+    )
+
+    cached_count = replayer.ingest_historical_articles(articles_df=articles_df)
+    assert cached_count == 2
+    assert len(store.load()) == 2
+
+    # Replay ticks: only dates with in-window topics should be scheduled
+    logged_signals = replayer.replay_ticks(
+        start_date="2021-03-10",
+        end_date="2021-03-12",
+    )
+    assert not logged_signals.empty
+    assert (logged_signals["instrument"] == "AAPL").all()
+    assert (logged_signals["tick_time"] == "2021-03-10 14:00:00").all()
+
+
+def test_build_universe_instruments_csv(tmp_path):
+    xfl_dir, _ = _create_synthetic_backtest_fixtures(tmp_path)
+    df = pd.read_parquet(xfl_dir / "constituents_sp500_latest.parquet")
+    df["entity_name"] = ["Apple Inc.", "Microsoft Corp."]
+    df.to_parquet(xfl_dir / "constituents_sp500_latest.parquet", index=False)
+
+    out_csv = tmp_path / "universe_instruments.csv"
+    written_path = build_universe_instruments_csv(
+        output_csv_path=out_csv,
+        xfinlink_dir=xfl_dir,
+        indices=["sp500"],
+    )
+    assert written_path.exists()
+    res = pd.read_csv(written_path)
+    assert {"AAPL", "MSFT"}.issubset(set(res["ticker"]))
+
+
+def test_pybroker_backtester_ranks_by_confidence_score_not_alphabetical(tmp_path):
+    """Verify ctx.score ranks higher-confidence ZZZZ ahead of alphabetical AAPL."""
+    xfl_dir = tmp_path / "xfinlink_rank"
+    xfl_dir.mkdir(parents=True, exist_ok=True)
+    dates = pd.date_range("2024-01-02", periods=6, freq="B")
+
+    for sym in ("AAPL", "NVDA"):
+        prices = pd.DataFrame(
+            {
+                "ticker": [sym] * len(dates),
+                "date": dates.strftime("%Y-%m-%d"),
+                "open": [100.0 + i for i in range(len(dates))],
+                "high": [102.0 + i for i in range(len(dates))],
+                "low": [99.0 + i for i in range(len(dates))],
+                "close": [101.0 + i for i in range(len(dates))],
+                "adj_close": [101.0 + i for i in range(len(dates))],
+                "volume": [1_000_000] * len(dates),
+            }
+        )
+        prices.to_parquet(xfl_dir / f"prices_{sym}_daily.parquet", index=False)
+
+    # Both AAPL and NVDA are active in S&P 500
+    pd.DataFrame(
+        [
+            {"ticker": "AAPL", "added_date": "2010-01-01", "removed_date": None},
+            {"ticker": "NVDA", "added_date": "2010-01-01", "removed_date": None},
+        ]
+    ).to_parquet(xfl_dir / "constituents_sp500_latest.parquet", index=False)
+
+    # AAPL is alphabetically first with lower confidence (0.40); NVDA has 0.95
+    signals_df = pd.DataFrame(
+        [
+            {
+                "tick_id": "t1",
+                "tick_time": f"{dates[0].strftime('%Y-%m-%d')} 14:00:00",
+                "variant": "dcim_16h",
+                "instrument": "AAPL",
+                "signal": "UP",
+                "confidence": 0.40,
+                "instrument_severity": 0.40,
+                "macro_context": "NONE",
+                "n_topics": 1,
+                "topic_ids": ["id1"],
+                "rationale": "Low confidence AAPL",
+            },
+            {
+                "tick_id": "t1",
+                "tick_time": f"{dates[0].strftime('%Y-%m-%d')} 14:00:00",
+                "variant": "dcim_16h",
+                "instrument": "NVDA",
+                "signal": "UP",
+                "confidence": 0.95,
+                "instrument_severity": 0.95,
+                "macro_context": "AGREE",
+                "n_topics": 3,
+                "topic_ids": ["id2"],
+                "rationale": "High confidence NVDA",
+            },
+        ]
+    )
+
+    loader = BacktestDataLoader(
+        xfinlink_dir=xfl_dir,
+        market_prices_dir=tmp_path / "mp",
+        universe_index="sp500",
+    )
+    strat_cfg = PyBrokerStrategyConfig(
+        initial_cash=100_000.0,
+        max_long_positions=1,
+        holding_period_bars=2,
+        min_confidence=0.20,
+        position_sizing="equal",
+        max_position_weight=1.0,
+        enforce_point_in_time_universe=True,
+        exit_on_last_bar=True,
+    )
+    backtester = PyBrokerBacktester(
+        data_loader=loader,
+        strategy_config=strat_cfg,
+        start_date="2024-01-01",
+        end_date="2024-01-15",
+    )
+    output = backtester.run_variant("dcim_16h", signals_df=signals_df)
+    traded_symbols = set(output.orders_df["symbol"].unique())
+    assert traded_symbols == {"NVDA"}
+
+
+def test_normalize_source_column_infers_publisher_from_url_when_blank():
+    """Verify blank historical Alpaca source strings resolve from article URL."""
+    from nlp_predictor.preprocessing.clean_data import normalize_source_column
+
+    raw_df = pd.DataFrame(
+        [
+            {
+                "doc_hash": "h1",
+                "source": "",
+                "url": "https://www.benzinga.com/node/5891666",
+            },
+            {
+                "doc_hash": "h2",
+                "source": "benzinga",
+                "url": "https://www.benzinga.com/node/5284545",
+            },
+            {
+                "doc_hash": "h3",
+                "source": "",
+                "url": "https://unknown-publisher.org/story",
+            },
+        ]
+    )
+    normalized = normalize_source_column(raw_df)
+    assert list(normalized["source_name"]) == ["Benzinga", "Benzinga", "unknown"]
+
+
+def test_pit_membership_intervals_min_removed_date_wins_over_null(tmp_path):
+    """Verify an early snapshot with null removed_date does not override removal."""
+    xfl_dir = tmp_path / "xfl_pit"
+    xfl_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        [
+            {
+                "ticker": "OLDCO",
+                "added_date": "2010-01-01",
+                "removed_date": None,
+            },
+            {
+                "ticker": "OLDCO",
+                "added_date": "2010-01-01",
+                "removed_date": "2018-06-15",
+            },
+        ]
+    ).to_parquet(xfl_dir / "index_history_sp500.parquet", index=False)
+
+    loader = BacktestDataLoader(
+        xfinlink_dir=xfl_dir,
+        market_prices_dir=tmp_path / "mp",
+        universe_index="sp500",
+    )
+    intervals = loader.load_membership_intervals()
+    assert len(intervals) == 1
+    assert intervals.iloc[0]["removed_date"] == pd.Timestamp("2018-06-15")

@@ -60,25 +60,31 @@ class MacroOverlayAnalyzer(BaseAnalyzer):
     one LLM call.
     """
 
-    def __init__(self, instruments_path: str = str(config.paths.input.instruments)):
-        """Initialize the analyzer and load the tradable instrument universe from CSV.
+    def __init__(
+        self,
+        instruments_path: str | None = None,
+        group: str | None = None,
+    ):
+        """Initialize the analyzer and load the tradable instrument universe.
 
         Args:
-            instruments_path: Path to the instruments CSV file.
+            instruments_path: Optional path to an instruments CSV file. When ``None``,
+                loads from ``config.instruments``.
+            group: Optional group label in ``configs/instruments.yaml``.
         """
         super().__init__()
         (
             self.instruments_df,
             self.valid_tickers,
             self.available_instruments,
-        ) = load_instrument_universe(instruments_path)
+        ) = load_instrument_universe(instruments_path, group=group)
 
     @classmethod
-    def build_default(cls) -> "MacroOverlayAnalyzer":
+    def build_default(cls, group: str | None = None) -> "MacroOverlayAnalyzer":
         """Construct a default :class:`MacroOverlayAnalyzer` using configured
         instruments.
         """
-        return cls(str(config.paths.input.instruments))
+        return cls(group=group)
 
     def build(self, global_trends_df: pd.DataFrame | None) -> MacroOverlay:
         """Build a ``MacroOverlay`` from the lower-path ``global_trends_df``.

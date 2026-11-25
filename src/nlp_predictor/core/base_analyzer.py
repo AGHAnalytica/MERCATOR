@@ -65,19 +65,29 @@ def _is_transient_rate_limit(exception: BaseException) -> bool:
 
 
 def load_instrument_universe(
-    instruments_path: str | Path,
+    instruments_path: str | Path | None = None,
+    group: str | None = None,
 ) -> tuple[pd.DataFrame, set[str], dict[str, str]]:
     """Load the tradable instrument table and build lookup structures for validation and
     prompts.
 
+    Loads directly from ``config.instruments`` filtered by ``group`` when
+    ``instruments_path`` is ``None`` or does not exist on disk.
+
     Args:
-        instruments_path: Path to the CSV file with ``ticker`` and ``full_name``
-            columns.
+        instruments_path: Optional path to a CSV file with ``ticker`` and
+            ``full_name`` columns.
+        group: Optional group label from ``configs/instruments.yaml`` (e.g.
+            ``"sample"``, ``"large"``, ``"macro_etf"``, ``"all"``).
 
     Returns:
         Tuple of ``(instruments_df, valid_tickers_set, ticker_to_full_name_dict)``.
     """
-    df = pd.read_csv(instruments_path)
+    if instruments_path is not None and Path(instruments_path).exists():
+        df = pd.read_csv(instruments_path)
+    else:
+        df = config.instruments.to_dataframe(group=group)
+
     tickers = df["ticker"].dropna().astype(str).str.strip()
     names = df["full_name"].fillna("").astype(str).str.strip()
     valid_tickers = set(tickers)

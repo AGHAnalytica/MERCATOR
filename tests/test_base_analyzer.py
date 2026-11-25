@@ -1,7 +1,10 @@
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from nlp_predictor.config import config
-from nlp_predictor.core.base_analyzer import BaseAnalyzer
+from nlp_predictor.config._instruments import InstrumentEntry, InstrumentsConfig
+from nlp_predictor.core.base_analyzer import BaseAnalyzer, load_instrument_universe
 from nlp_predictor.lower_path.lower_path_analyzer import LowerPathAnalyzer
 
 
@@ -95,3 +98,37 @@ def test_is_transient_rate_limit():
 
     # Other non-rate-limit exceptions
     assert _is_transient_rate_limit(ValueError("network down")) is False
+
+
+def test_instruments_config_groups_and_uniqueness():
+    sample_tickers = config.instruments.get_tickers(group="sample")
+    large_tickers = config.instruments.get_tickers(group="large")
+    macro_etf_tickers = config.instruments.get_tickers(group="macro_etf")
+    all_tickers = config.instruments.get_tickers(group="all")
+
+    assert len(sample_tickers) == 10
+    assert len(macro_etf_tickers) == 27
+    assert len(large_tickers) == 71
+    assert set(sample_tickers).issubset(set(large_tickers))
+    # Macro ETFs are strictly separate from the tradable equity groups
+    assert set(macro_etf_tickers).isdisjoint(set(sample_tickers))
+    assert set(macro_etf_tickers).isdisjoint(set(large_tickers))
+    # No European/ambiguous ticker collisions
+    assert {"DTE", "ADS", "BAS", "SIE"}.isdisjoint(set(all_tickers))
+    assert len(all_tickers) == len(set(all_tickers))
+    assert {"AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "JPM", "XOM"}.issubset(
+        set(sample_tickers)
+    )
+
+    df, valid_set, mapping = load_instrument_universe(group="sample")
+    assert list(df.columns) == ["ticker", "full_name", "description"]
+    assert valid_set == set(sample_tickers)
+    assert mapping["AAPL"] == "Apple Inc."
+
+    with pytest.raises(ValueError, match="Duplicate tickers"):
+        InstrumentsConfig(
+            registry=[
+                InstrumentEntry(ticker="AAPL", full_name="Apple Inc."),
+                InstrumentEntry(ticker="aapl", full_name="Apple Duplicate"),
+            ]
+        )
