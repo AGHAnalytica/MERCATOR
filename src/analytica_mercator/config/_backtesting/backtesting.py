@@ -88,6 +88,7 @@ class PyBrokerStrategyConfig(BaseModel):
     min_confidence: float = 0.15
     position_sizing: str = "confidence"
     max_position_weight: float = 0.15
+    hysteresis_band: float = 0.02
     bars_per_year: int = 252
     exit_on_last_bar: bool = True
     calc_bootstrap: bool = False

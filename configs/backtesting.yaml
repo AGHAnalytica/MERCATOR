@@ -117,6 +117,7 @@ backtesting:
     # - "equal": allocates equal slot weight (1 / max_positions) to every qualifying signal
     position_sizing: "confidence"
     max_position_weight: 0.15         # Hard cap on single-instrument portfolio weight in (0.0, 1.0] (e.g. 0.15 = 15%)
+    hysteresis_band: 0.02             # Minimum weight drift required to rebalance (0.0 => always rebalance)
     bars_per_year: 252                # Trading days per year used by PyBroker to annualize Sharpe/Sortino (252 for equities)
     exit_on_last_bar: true            # true: liquidate open positions on final backtest bar for realized PnL accounting
     calc_bootstrap: false             # true: compute randomized bootstrap confidence intervals for Sharpe & Profit Factor
