@@ -1,5 +1,5 @@
 # AGH Analytica — MERCATOR
-### **M**arket **E**vent **R**adar & **C**lustered **A**I **T**rading **OR**chestrator
+## Market Event Radar & Clustered AI Trading Orchestrator
 
 [![Status](https://img.shields.io/badge/Status-Active-0077B5?style=flat-square&labelColor=2f3436)](https://github.com/AGHAnalytica/NLP_predictor)
 [![Python](https://img.shields.io/badge/Python-3.11+-0077B5?style=flat-square&labelColor=2f3436&logo=python&logoColor=white)](https://www.python.org/)
