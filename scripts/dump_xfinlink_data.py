@@ -12,8 +12,8 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from nlp_predictor.backtesting.data.xfinlink_client import XfinlinkClient
-from nlp_predictor.config import config
+from analytica_mercator.backtesting.data.xfinlink_client import XfinlinkClient
+from analytica_mercator.config import config
 
 logger = logging.getLogger("dump_xfinlink")
 

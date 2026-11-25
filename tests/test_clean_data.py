@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pandas as pd
 
-from nlp_predictor.preprocessing.clean_data import (
+from analytica_mercator.preprocessing.clean_data import (
     clean_html_content,
     generate_doc_hash,
     is_valid_article,

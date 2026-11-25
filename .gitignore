@@ -218,21 +218,18 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Parquet files
+# Parquet & CSV files
 *.parquet
+*.csv
 _common_metadata
 _metadata
 
 # Data & generated outputs
 data/
-!data/instruments/
-!data/scraping/
-data/scraping/*
-!data/scraping/articles_sample.csv
 
 # Prevent accidental data storage inside src
 src/**/data/
-!src/nlp_predictor/backtesting/data/
+!src/analytica_mercator/backtesting/data/
 
 # Logs
 logs/*.log
@@ -244,4 +241,3 @@ docs/build/
 # PDF documents
 *.pdf
 projekt-investments.pdf
-

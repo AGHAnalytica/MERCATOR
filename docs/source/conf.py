@@ -11,9 +11,9 @@ import sys
 
 sys.path.insert(0, os.path.abspath("../../src"))
 
-project = "NLP_PREDICTOR"
-copyright = "2026, Konrad Zatorski"
-author = "Konrad Zatorski"
+project = "AGH Analytica MERCATOR"
+copyright = "2026, AGH Analytica"
+author = "AGH Analytica"
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration

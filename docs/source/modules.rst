@@ -1,7 +1,7 @@
-nlp_predictor
-=============
+analytica_mercator
+==================
 
 .. toctree::
    :maxdepth: 4
 
-   nlp_predictor
+   analytica_mercator

@@ -24,8 +24,8 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
-from nlp_predictor.config import config
-from nlp_predictor.prompts import PROMPTS
+from analytica_mercator.config import config
+from analytica_mercator.prompts import PROMPTS
 
 load_dotenv(override=True)
 

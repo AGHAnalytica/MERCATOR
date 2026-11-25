@@ -8,8 +8,8 @@ import math
 
 import pandas as pd
 
-from nlp_predictor.config import config
-from nlp_predictor.lower_path.macro_overlay import (
+from analytica_mercator.config import config
+from analytica_mercator.lower_path.macro_overlay import (
     MacroOverlay,
     MacroOverlayAnalyzer,
     _InstrumentEffect,

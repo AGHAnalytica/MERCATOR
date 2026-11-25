@@ -4,8 +4,8 @@ import argparse
 import logging
 from pathlib import Path
 
-from nlp_predictor.backtesting.data.clean_news import filter_historical_news
-from nlp_predictor.config import config
+from analytica_mercator.backtesting.data.clean_news import filter_historical_news
+from analytica_mercator.config import config
 
 
 def main() -> None:
@@ -46,8 +46,11 @@ def main() -> None:
     parser.add_argument(
         "--instruments",
         type=str,
-        default=str(config.paths.input.instruments_large),
-        help="Path to instruments universe CSV.",
+        default=None,
+        help=(
+            "Optional path to custom instruments CSV "
+            "(defaults to 'large' group in configs/instruments.yaml)."
+        ),
     )
 
     args = parser.parse_args()
@@ -63,7 +66,7 @@ def main() -> None:
         start_date=args.start_date,
         end_date=args.end_date,
         min_length=args.min_length,
-        instruments_path=Path(args.instruments),
+        instruments_path=Path(args.instruments) if args.instruments else None,
     )
 
 

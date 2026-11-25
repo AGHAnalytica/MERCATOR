@@ -1,0 +1,21 @@
+nlp\_predictor.tick package
+===========================
+
+Submodules
+----------
+
+nlp\_predictor.tick.tick\_runner module
+---------------------------------------
+
+.. automodule:: analytica_mercator.tick.tick_runner
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+Module contents
+---------------
+
+.. automodule:: analytica_mercator.tick
+   :members:
+   :show-inheritance:
+   :undoc-members:

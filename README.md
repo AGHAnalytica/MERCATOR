@@ -1,13 +1,13 @@
 # AGH Analytica — MERCATOR
 ## Market Event Radar & Clustered AI Trading Orchestrator
 
-[![Status](https://img.shields.io/badge/Status-Active-0077B5?style=flat-square&labelColor=2f3436)](https://github.com/AGHAnalytica/NLP_predictor)
+[![Status](https://img.shields.io/badge/Status-Active-0077B5?style=flat-square&labelColor=2f3436)](https://github.com/AGHAnalytica/MERCATOR)
 [![Python](https://img.shields.io/badge/Python-3.11+-0077B5?style=flat-square&labelColor=2f3436&logo=python&logoColor=white)](https://www.python.org/)
 [![OpenAI](https://img.shields.io/badge/LLM-OpenAI-0077B5?style=flat-square&labelColor=2f3436)](https://platform.openai.com/)
 [![PyBroker](https://img.shields.io/badge/Backtest-PyBroker-0077B5?style=flat-square&labelColor=2f3436)](https://www.pybroker.com/)
 [![uv](https://img.shields.io/badge/uv-Astral-0077B5?style=flat-square&labelColor=2f3436&logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
 [![Sphinx](https://img.shields.io/badge/Docs-Sphinx-0077B5?style=flat-square&labelColor=2f3436&logo=sphinx&logoColor=white)](https://www.sphinx-doc.org/)
-[![Wiki](https://img.shields.io/badge/Wiki-Documentation-0077B5?style=flat-square&labelColor=2f3436&logo=github&logoColor=white)](https://github.com/AGHAnalytica/NLP_predictor/wiki)
+[![Wiki](https://img.shields.io/badge/Wiki-Documentation-0077B5?style=flat-square&labelColor=2f3436&logo=github&logoColor=white)](https://github.com/AGHAnalytica/MERCATOR/wiki)
 
 Project developed by the **[AGH Analytica Student Research Group](https://analytica.agh.edu.pl/)** @ **[AGH University of Krakow](https://www.agh.edu.pl/)**
 
@@ -15,7 +15,7 @@ Project developed by the **[AGH Analytica Student Research Group](https://analyt
 
 ## Documentation & Resources
 
-- **[Project Wiki (Developer Guide)](https://github.com/AGHAnalytica/NLP_predictor/wiki)** — Architecture overview, Dual-Path data flow, DCIM mathematical formulas, YAML configuration guide, and CLI execution cookbook.
+- **[Project Wiki (Developer Guide)](https://github.com/AGHAnalytica/MERCATOR/wiki)** — Architecture overview, Dual-Path data flow, DCIM mathematical formulas, YAML configuration guide, and CLI execution cookbook.
 - **[API Reference (Sphinx)](https://www.sphinx-doc.org/en/master/)** — Module and class-level documentation generated directly from source docstrings:
 
   ```bash
