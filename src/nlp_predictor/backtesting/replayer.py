@@ -369,7 +369,7 @@ class HistoricalReplayer:
                 )
                 continue
             logger.info(f"[{idx}/{total_ticks}] Replaying historical tick @ {now_str}")
-            self.tick_runner.run(now=sim_now)
+            self.tick_runner.run(now=sim_now, source_df=cached_topics)
 
         return self.signal_log.load()
 

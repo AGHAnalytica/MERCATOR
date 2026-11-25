@@ -104,12 +104,14 @@ def main() -> None:
 
     args = parse_args()
 
+    universe_csv_path: Path | None = None
     if args.refresh_universe:
         logger.info("====== [0/3] Refreshing Universe Instruments CSV ======")
-        build_universe_instruments_csv()
+        universe_csv_path = build_universe_instruments_csv()
 
     if not args.skip_ingest or not args.skip_replay:
         replayer = HistoricalReplayer.build_default(
+            instruments_path=universe_csv_path,
             feature_store_path=args.feature_store_path,
             signal_log_path=args.signal_log_path,
         )

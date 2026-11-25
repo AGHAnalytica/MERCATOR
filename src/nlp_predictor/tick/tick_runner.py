@@ -74,11 +74,18 @@ class TickRunner:
             log=SignalLog(),
         )
 
-    def run(self, now: datetime | None = None) -> pd.DataFrame:
+    def run(
+        self,
+        now: datetime | None = None,
+        *,
+        source_df: pd.DataFrame | None = None,
+    ) -> pd.DataFrame:
         """Execute one tick and persist all generated variant signals to :attr:`log`.
 
         Args:
             now: Reference UTC timestamp for windowing and time decay.
+            source_df: Optional pre-loaded FeatureStore DataFrame to slice in memory
+                (avoids repeated Parquet reads and JSON deserialization during replay).
 
         Returns:
             DataFrame of all signals emitted during this tick, or an empty DataFrame
@@ -90,7 +97,7 @@ class TickRunner:
         logger.info(f"====== Tick {tick_id[:8]} @ {tick_time} ======")
 
         max_lookback = max(self.upper_window_hours, self.climate_window_hours)
-        full_window = self.store.window(max_lookback, now)
+        full_window = self.store.window(max_lookback, now, source_df=source_df)
         if full_window.empty:
             logger.info("Tick: feature store window is empty; no signals.")
             return pd.DataFrame()
