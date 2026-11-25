@@ -19,8 +19,8 @@ import math
 import numpy as np
 import pandas as pd
 
-from nlp_predictor.config import config
-from nlp_predictor.upper_path import UpperPathAnalyzer
+from analytica_mercator.config import config
+from analytica_mercator.upper_path import UpperPathAnalyzer
 
 logger = logging.getLogger(__name__)
 

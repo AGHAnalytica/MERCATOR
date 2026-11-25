@@ -1,8 +1,8 @@
 # ==============================================================================
 # configs/severity.yaml — A/B/n Upper-Path Severity Variants Registry
 # ==============================================================================
-# Validated by: nlp_predictor.config._severity.Severity (discriminated union by `model`)
-# Python access: from nlp_predictor.config import config; config.severity.variants_list
+# Validated by: analytica_mercator.config._severity.Severity (discriminated union by `model`)
+# Python access: from analytica_mercator.config import config; config.severity.variants_list
 #
 # Every tick in TickRunner evaluates ALL variants listed under `severity.variants`
 # simultaneously over the cached FeatureStore window (zero extra LLM calls) and logs

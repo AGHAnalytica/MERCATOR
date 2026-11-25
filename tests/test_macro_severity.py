@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import pandas as pd
 import pytest
 
-from nlp_predictor.core.severity_models import (
+from analytica_mercator.core.severity_models import (
     MACRO_SEVERITY_REGISTRY,
     macro_severity_count,
     macro_severity_decayed,

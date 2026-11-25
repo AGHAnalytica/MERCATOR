@@ -3,7 +3,7 @@
 import pandas as pd
 import xfinlink as xfl
 
-from nlp_predictor.backtesting.data.xfinlink_client import XfinlinkClient
+from analytica_mercator.backtesting.data.xfinlink_client import XfinlinkClient
 
 
 def test_xfinlink_status_and_usage(tmp_path, monkeypatch):

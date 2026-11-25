@@ -4,8 +4,8 @@ import argparse
 import logging
 from pathlib import Path
 
-from nlp_predictor.backtesting.data.clean_news import filter_historical_news
-from nlp_predictor.config import config
+from analytica_mercator.backtesting.data.clean_news import filter_historical_news
+from analytica_mercator.config import config
 
 
 def main() -> None:

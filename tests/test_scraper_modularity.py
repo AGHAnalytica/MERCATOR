@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pandas as pd
 import requests
 
-from nlp_predictor.scraping import BaseScraper, run_real_scrapers
+from analytica_mercator.scraping import BaseScraper, run_real_scrapers
 
 ROBOTS_TXT = "User-agent: *\nDisallow: /private/\nCrawl-delay: 3\n"
 
@@ -160,7 +160,7 @@ def _requested_urls(scraper: BaseScraper) -> list[str]:
     return [call.args[0] for call in scraper.session.get.call_args_list]
 
 
-@patch("nlp_predictor.scraping.base_scraper.time.sleep")
+@patch("analytica_mercator.scraping.base_scraper.time.sleep")
 def test_fetch_html_skips_disallowed_urls(mock_sleep, tmp_path):
     scraper = _scraper_with_robots(tmp_path)
 
@@ -171,7 +171,7 @@ def test_fetch_html_skips_disallowed_urls(mock_sleep, tmp_path):
     assert "https://example.com/private/page" not in _requested_urls(scraper)
 
 
-@patch("nlp_predictor.scraping.base_scraper.time.sleep")
+@patch("analytica_mercator.scraping.base_scraper.time.sleep")
 def test_robots_txt_is_fetched_once_per_domain(mock_sleep, tmp_path):
     scraper = _scraper_with_robots(tmp_path)
 
@@ -229,7 +229,7 @@ def test_robots_txt_network_error_disallows_all(tmp_path):
     assert not parser.can_fetch("any-agent", "https://example.com/page")
 
 
-@patch("nlp_predictor.scraping.base_scraper.time.sleep")
+@patch("analytica_mercator.scraping.base_scraper.time.sleep")
 def test_robots_txt_cache_is_case_insensitive(mock_sleep, tmp_path):
     scraper = _scraper_with_robots(tmp_path)
 
@@ -243,7 +243,7 @@ def test_robots_txt_cache_is_case_insensitive(mock_sleep, tmp_path):
     assert len(robots_requests) == 1
 
 
-@patch("nlp_predictor.scraping.base_scraper.time.sleep")
+@patch("analytica_mercator.scraping.base_scraper.time.sleep")
 def test_fetch_html_waits_for_crawl_delay(mock_sleep, tmp_path):
     scraper = _scraper_with_robots(tmp_path)
 
@@ -291,7 +291,10 @@ class _FakeAiohttpSession:
         return _FakeAiohttpResponse(url)
 
 
-@patch("nlp_predictor.scraping.base_scraper.aiohttp.ClientSession", _FakeAiohttpSession)
+@patch(
+    "analytica_mercator.scraping.base_scraper.aiohttp.ClientSession",
+    _FakeAiohttpSession,
+)
 async def test_fetch_urls_concurrently_honors_robots_and_crawl_delay(tmp_path):
     scraper = _scraper_with_robots(tmp_path)
     urls = [
@@ -301,7 +304,7 @@ async def test_fetch_urls_concurrently_honors_robots_and_crawl_delay(tmp_path):
     ]
 
     with patch(
-        "nlp_predictor.scraping.base_scraper.asyncio.sleep", new=AsyncMock()
+        "analytica_mercator.scraping.base_scraper.asyncio.sleep", new=AsyncMock()
     ) as mock_async_sleep:
         results = await scraper.fetch_urls_concurrently(urls)
 

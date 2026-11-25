@@ -15,11 +15,11 @@ import pathlib
 import pandas as pd
 from dotenv import load_dotenv
 
-from nlp_predictor.config import config
-from nlp_predictor.lower_path import LowerPathAnalyzer
-from nlp_predictor.preprocessing import TopicExtractor
-from nlp_predictor.signal import SignalGenerator
-from nlp_predictor.upper_path import UpperPathAnalyzer
+from analytica_mercator.config import config
+from analytica_mercator.lower_path import LowerPathAnalyzer
+from analytica_mercator.preprocessing import TopicExtractor
+from analytica_mercator.signal import SignalGenerator
+from analytica_mercator.upper_path import UpperPathAnalyzer
 
 logger = logging.getLogger(__name__)
 

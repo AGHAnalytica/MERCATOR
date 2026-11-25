@@ -229,7 +229,7 @@ data/
 
 # Prevent accidental data storage inside src
 src/**/data/
-!src/nlp_predictor/backtesting/data/
+!src/analytica_mercator/backtesting/data/
 
 # Logs
 logs/*.log

@@ -1,8 +1,8 @@
 # ==============================================================================
 # configs/instruments.yaml — Unified US S&P 500 Equities & Macro ETF Registry
 # ==============================================================================
-# Validated by: nlp_predictor.config._instruments.InstrumentsConfig
-# Python access: from nlp_predictor.config import config; config.instruments
+# Validated by: analytica_mercator.config._instruments.InstrumentsConfig
+# Python access: from analytica_mercator.config import config; config.instruments
 #
 # Single source of truth for tracked US S&P 500 equities and macroeconomic ETFs.
 # Group labels (`groups`):

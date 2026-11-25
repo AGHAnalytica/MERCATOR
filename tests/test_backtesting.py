@@ -3,42 +3,42 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from nlp_predictor.backtesting import (
+from analytica_mercator.backtesting import (
     PYBROKER_PANEL_COLUMNS,
     BacktestDataLoader,
     HistoricalReplayer,
     PyBrokerBacktester,
     build_universe_instruments_csv,
 )
-from nlp_predictor.backtesting.data.alpaca_news import (
+from analytica_mercator.backtesting.data.alpaca_news import (
     AlpacaNewsFetcher,
     _format_rfc3339,
 )
-from nlp_predictor.backtesting.data.clean_news import (
+from analytica_mercator.backtesting.data.clean_news import (
     clean_historical_news,
     extract_explicit_tickers,
     filter_historical_news,
     is_macro_event,
     is_spam_title,
 )
-from nlp_predictor.backtesting.data.price_fetcher import (
+from analytica_mercator.backtesting.data.price_fetcher import (
     YahooPriceFetcher,
     _shift_exclusive_end_date,
 )
-from nlp_predictor.config import config
-from nlp_predictor.config._backtesting import (
+from analytica_mercator.config import config
+from analytica_mercator.config._backtesting import (
     BacktestingConfig,
     HistoricalReplayConfig,
     PyBrokerStrategyConfig,
     TimeframeConfig,
 )
-from nlp_predictor.lower_path.macro_overlay import MacroOverlay
-from nlp_predictor.preprocessing.feature_ingestor import FeatureIngestor
-from nlp_predictor.preprocessing.feature_store import FeatureStore
-from nlp_predictor.signal.signal_generator import SignalGenerator
-from nlp_predictor.signal.signal_log import SignalLog
-from nlp_predictor.tick.tick_runner import TickRunner
-from nlp_predictor.upper_path.upper_path_analyzer import UpperPathAnalyzer
+from analytica_mercator.lower_path.macro_overlay import MacroOverlay
+from analytica_mercator.preprocessing.feature_ingestor import FeatureIngestor
+from analytica_mercator.preprocessing.feature_store import FeatureStore
+from analytica_mercator.signal.signal_generator import SignalGenerator
+from analytica_mercator.signal.signal_log import SignalLog
+from analytica_mercator.tick.tick_runner import TickRunner
+from analytica_mercator.upper_path.upper_path_analyzer import UpperPathAnalyzer
 
 
 def test_backtesting_config_loaded():
@@ -71,7 +71,7 @@ def test_shift_exclusive_end_date():
     assert _shift_exclusive_end_date(None) is None
 
 
-@patch("nlp_predictor.backtesting.data.alpaca_news.requests.get")
+@patch("analytica_mercator.backtesting.data.alpaca_news.requests.get")
 @patch.dict(
     "os.environ",
     {"ALPACA_API_KEY_ID": "fake_key", "ALPACA_API_SECRET_KEY": "fake_secret"},
@@ -690,7 +690,7 @@ def test_pybroker_backtester_ranks_by_confidence_score_not_alphabetical(tmp_path
 
 def test_normalize_source_column_infers_publisher_from_url_when_blank():
     """Verify blank historical Alpaca source strings resolve from article URL."""
-    from nlp_predictor.preprocessing.clean_data import normalize_source_column
+    from analytica_mercator.preprocessing.clean_data import normalize_source_column
 
     raw_df = pd.DataFrame(
         [

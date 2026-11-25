@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import pandas as pd
 
-from nlp_predictor.lower_path.lower_path_analyzer import LowerPathAnalyzer
+from analytica_mercator.lower_path.lower_path_analyzer import LowerPathAnalyzer
 
 NOW = datetime(2026, 6, 4, 12, 0, 0, tzinfo=UTC)
 

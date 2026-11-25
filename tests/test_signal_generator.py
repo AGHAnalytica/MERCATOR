@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import pandas as pd
 
-from nlp_predictor.signal.signal_generator import SignalGenerator
+from analytica_mercator.signal.signal_generator import SignalGenerator
 
 
 def _trend(instrument, severity, direction, topic_ids=("t1",)):

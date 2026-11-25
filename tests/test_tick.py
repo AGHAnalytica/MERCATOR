@@ -11,12 +11,12 @@ from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 
-from nlp_predictor.lower_path.macro_overlay import MacroOverlay
-from nlp_predictor.preprocessing.feature_store import FeatureStore
-from nlp_predictor.signal.signal_generator import SignalGenerator
-from nlp_predictor.signal.signal_log import SignalLog
-from nlp_predictor.tick import TickRunner
-from nlp_predictor.upper_path.upper_path_analyzer import UpperPathAnalyzer
+from analytica_mercator.lower_path.macro_overlay import MacroOverlay
+from analytica_mercator.preprocessing.feature_store import FeatureStore
+from analytica_mercator.signal.signal_generator import SignalGenerator
+from analytica_mercator.signal.signal_log import SignalLog
+from analytica_mercator.tick import TickRunner
+from analytica_mercator.upper_path.upper_path_analyzer import UpperPathAnalyzer
 
 NOW = datetime(2026, 6, 4, 12, 0, 0, tzinfo=UTC)
 

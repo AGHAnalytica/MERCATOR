@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from nlp_predictor.config import config
-from nlp_predictor.scraping import (
+from analytica_mercator.config import config
+from analytica_mercator.scraping import (
     BankierScraper,
     BaseScraper,
     MarketWatchScraper,

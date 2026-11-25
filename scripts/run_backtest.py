@@ -17,17 +17,17 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from nlp_predictor.backtesting import (
+from analytica_mercator.backtesting import (
     BacktestDataLoader,
     PyBrokerBacktester,
 )
-from nlp_predictor.backtesting.replayer import (
+from analytica_mercator.backtesting.replayer import (
     HistoricalReplayer,
     build_universe_instruments_csv,
 )
-from nlp_predictor.config import config
-from nlp_predictor.core.logging_config import setup_logging
-from nlp_predictor.signal.signal_log import SignalLog
+from analytica_mercator.config import config
+from analytica_mercator.core.logging_config import setup_logging
+from analytica_mercator.signal.signal_log import SignalLog
 
 logger = logging.getLogger(__name__)
 

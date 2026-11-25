@@ -1,8 +1,8 @@
 # ==============================================================================
 # configs/paths.yaml — Repository Filesystem Layout & Storage Paths
 # ==============================================================================
-# Validated by: nlp_predictor.config._paths.Paths
-# Python access: from nlp_predictor.config import config; config.paths.<section>.<key>
+# Validated by: analytica_mercator.config._paths.Paths
+# Python access: from analytica_mercator.config import config; config.paths.<section>.<key>
 #
 # All relative paths below are automatically resolved against REPO_ROOT into
 # absolute `pathlib.Path` objects at import time.

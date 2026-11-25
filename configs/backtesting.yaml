@@ -1,8 +1,8 @@
 # ==============================================================================
 # configs/backtesting.yaml — Historical Data Acquisition & PyBroker Engine Config
 # ==============================================================================
-# Validated by: nlp_predictor.config._backtesting.BacktestingConfig
-# Python access: from nlp_predictor.config import config; config.backtesting.<section>.<key>
+# Validated by: analytica_mercator.config._backtesting.BacktestingConfig
+# Python access: from analytica_mercator.config import config; config.backtesting.<section>.<key>
 
 backtesting:
   # ----------------------------------------------------------------------------
@@ -86,7 +86,7 @@ backtesting:
 
   # ----------------------------------------------------------------------------
   # 6. PyBroker Strategy & Portfolio Execution (PyBrokerStrategyConfig)
-  # Used by BacktestDataLoader and PyBrokerBacktester (nlp_predictor.backtesting.engine).
+  # Used by BacktestDataLoader and PyBrokerBacktester (analytica_mercator.backtesting.engine).
   # ----------------------------------------------------------------------------
   strategy:
     initial_cash: 100000.0            # Starting portfolio cash in USD (> 0.0)

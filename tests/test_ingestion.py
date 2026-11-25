@@ -10,8 +10,8 @@ from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 
-from nlp_predictor.preprocessing.feature_ingestor import FeatureIngestor
-from nlp_predictor.preprocessing.feature_store import FeatureStore
+from analytica_mercator.preprocessing.feature_ingestor import FeatureIngestor
+from analytica_mercator.preprocessing.feature_store import FeatureStore
 
 NOW = datetime(2026, 6, 4, 12, 0, 0, tzinfo=UTC)
 

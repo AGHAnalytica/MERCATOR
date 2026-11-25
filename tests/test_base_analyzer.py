@@ -2,10 +2,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from nlp_predictor.config import config
-from nlp_predictor.config._instruments import InstrumentEntry, InstrumentsConfig
-from nlp_predictor.core.base_analyzer import BaseAnalyzer, load_instrument_universe
-from nlp_predictor.lower_path.lower_path_analyzer import LowerPathAnalyzer
+from analytica_mercator.config import config
+from analytica_mercator.config._instruments import InstrumentEntry, InstrumentsConfig
+from analytica_mercator.core.base_analyzer import BaseAnalyzer, load_instrument_universe
+from analytica_mercator.lower_path.lower_path_analyzer import LowerPathAnalyzer
 
 
 class DummyAnalyzer(BaseAnalyzer):
@@ -43,7 +43,7 @@ def test_parallel_map_empty(monkeypatch):
 
 def test_embeddings_batch_chunking(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "dummy_key")
-    with patch("nlp_predictor.core.base_analyzer.OpenAI") as mock_openai:
+    with patch("analytica_mercator.core.base_analyzer.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_openai.return_value = mock_client
 
@@ -72,7 +72,7 @@ def test_embeddings_batch_chunking(monkeypatch):
 def test_is_transient_rate_limit():
     from openai import RateLimitError
 
-    from nlp_predictor.core.base_analyzer import _is_transient_rate_limit
+    from analytica_mercator.core.base_analyzer import _is_transient_rate_limit
 
     # Transient rate limit (TPM/RPM)
     transient_err = RateLimitError(

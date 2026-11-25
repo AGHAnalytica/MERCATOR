@@ -1,8 +1,8 @@
 # ==============================================================================
 # configs/hyperparameters.yaml — Core Pipeline, LLM, Dual-Path & Signal Config
 # ==============================================================================
-# Validated by: nlp_predictor.config._hyperparams.Hyperparams
-# Python access: from nlp_predictor.config import config; config.hyperparams.<section>.<key>
+# Validated by: analytica_mercator.config._hyperparams.Hyperparams
+# Python access: from analytica_mercator.config import config; config.hyperparams.<section>.<key>
 
 hyperparams:
   # ----------------------------------------------------------------------------
