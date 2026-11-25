@@ -1,7 +1,7 @@
 """Offline tests for Bankier.pl, MarketWatch, PAP Biznes and RSS feed-only mode."""
 
 from collections.abc import Sequence
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
@@ -191,3 +191,138 @@ def test_every_scraper_source_has_a_weight():
     assert {"AP News", "BBC", "Bankier.pl", "CNBC", "MarketWatch", "PAP Biznes"} <= set(
         config.sources
     )
+
+
+def test_apnews_scraper_discovers_hub_links_and_extracts_articles(tmp_path):
+    from analytica_mercator.scraping.apnews_scraper import APNewsScraper
+
+    history = str(tmp_path / "ap_history.parquet")
+    scraper = APNewsScraper(history_file=history)
+    scraper.hub_urls = ["https://apnews.com/hub/business"]
+
+    hub_html = """
+    <html><body>
+        <a href="/article/fed-interest-rates-12345">Fed story</a>
+        <a href="https://apnews.com/article/missing-meta-99999">Incomplete story</a>
+        <a href="/hub/other">Non-article link</a>
+    </body></html>
+    """
+    valid_article_html = (
+        "<html><head>"
+        '<meta property="og:title" content="Fed signals steady interest rates"/>'
+        '<meta property="article:published_time" content="2026-06-04T14:00:00Z"/>'
+        "</head><body><article><p>"
+        + (
+            "Federal Reserve officials indicated that benchmark interest rates will "
+            "remain steady as inflation gradually moderates toward target. " * 4
+        )
+        + "</p></article></body></html>"
+    )
+    incomplete_html = "<html><head></head><body><p>No og:title meta</p></body></html>"
+
+    async def fake_concurrent_fetch(urls, max_concurrent=None):
+        results = []
+        for u in urls:
+            if "12345" in u:
+                results.append((u, valid_article_html))
+            else:
+                results.append((u, incomplete_html))
+        return results
+
+    with (
+        patch.object(scraper, "fetch_html", return_value=hub_html),
+        patch.object(scraper, "fetch_urls_concurrently", fake_concurrent_fetch),
+    ):
+        df = scraper.run()
+
+    assert len(df) == 1
+    assert list(df.columns) == BaseScraper.ARTICLE_COLUMNS
+    assert df.iloc[0]["source"] == "AP News"
+    assert df.iloc[0]["title"] == "Fed signals steady interest rates"
+    assert "Federal Reserve officials" in df.iloc[0]["content"]
+
+    # Second run sees the URL in history and skips fetching
+    with patch.object(scraper, "fetch_html", return_value=hub_html):
+        assert scraper.run().empty
+
+
+def test_bbc_and_cnbc_scrapers_run_rss_pipeline(tmp_path):
+    from analytica_mercator.scraping.bbc_scraper import BBCScraper
+    from analytica_mercator.scraping.cnbc_scraper import CNBCScraper
+
+    bbc = BBCScraper(history_file=str(tmp_path / "bbc.parquet"))
+    cnbc = CNBCScraper(history_file=str(tmp_path / "cnbc.parquet"))
+
+    with patch.object(
+        bbc, "_run_rss_pipeline", return_value=pd.DataFrame()
+    ) as mock_bbc:
+        assert bbc.run().empty
+        mock_bbc.assert_called_once()
+
+    with patch.object(
+        cnbc, "_run_rss_pipeline", return_value=pd.DataFrame()
+    ) as mock_cnbc:
+        assert cnbc.run().empty
+        mock_cnbc.assert_called_once()
+        skip_fn = mock_cnbc.call_args.kwargs.get("skip_url")
+        if skip_fn is not None:
+            assert not skip_fn("https://www.cnbc.com/2026/06/04/markets.html")
+            assert skip_fn("https://www.cnbc.com/pro/2026/06/04/picks.html")
+
+
+def test_main_entry_point_orchestration(tmp_path, monkeypatch):
+    from analytica_mercator import main as main_mod
+
+    scraped_df = pd.DataFrame(
+        [
+            {
+                "doc_hash": "h1",
+                "source": "Reuters",
+                "url": "https://reuters.com/1",
+                "date": "2026-06-04T12:00:00Z",
+                "title": "Market rally",
+                "content": "Stocks rallied across major indices today.",
+            }
+        ]
+    )
+    signals_df = pd.DataFrame(
+        [
+            {
+                "variant": "dcim_16h",
+                "instrument": "AAPL",
+                "signal": "UP",
+                "confidence": 0.82,
+                "macro_context": "AGREE",
+            }
+        ]
+    )
+
+    monkeypatch.setattr(main_mod, "run_real_scrapers", lambda: scraped_df)
+    monkeypatch.setattr(
+        main_mod.config.paths.input, "articles", tmp_path / "articles.csv"
+    )
+    monkeypatch.setattr(main_mod, "FeatureStore", lambda: MagicMock())
+    monkeypatch.setattr(
+        main_mod.UpperPathAnalyzer, "build_default", lambda: MagicMock()
+    )
+    monkeypatch.setattr(
+        main_mod.LowerPathAnalyzer, "build_default", lambda: MagicMock()
+    )
+    monkeypatch.setattr(main_mod.TopicExtractor, "build_default", lambda: MagicMock())
+    monkeypatch.setattr(
+        main_mod.MacroOverlayAnalyzer, "build_default", lambda: MagicMock()
+    )
+    monkeypatch.setattr(main_mod.SignalGenerator, "build_default", lambda: MagicMock())
+    monkeypatch.setattr(main_mod, "SignalLog", lambda: MagicMock())
+
+    mock_ingestor = MagicMock()
+    monkeypatch.setattr(main_mod, "FeatureIngestor", lambda **kw: mock_ingestor)
+
+    mock_runner = MagicMock()
+    mock_runner.run.return_value = signals_df
+    monkeypatch.setattr(main_mod, "TickRunner", lambda **kw: mock_runner)
+
+    main_mod.main()
+    assert (tmp_path / "articles.csv").exists()
+    mock_ingestor.ingest.assert_called_once()
+    mock_runner.run.assert_called_once()

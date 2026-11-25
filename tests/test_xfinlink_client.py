@@ -149,3 +149,60 @@ def test_xfinlink_dump_universe_mocked(tmp_path, monkeypatch):
     assert (tmp_path / "prices_AAPL_daily.parquet").exists()
     assert (tmp_path / "insiders_AAPL.parquet").exists()
     assert (tmp_path / "holdings_AAPL.parquet").exists()
+
+    # Running a second time with skip_existing=True should increment stats from disk
+    # without calling SDK endpoints
+    stats_cached = client.dump_universe_data(
+        tickers=["AAPL"],
+        fundamentals_periods="annual",
+        metrics_periods="annual",
+        fetch_insiders_data=True,
+        fetch_holdings_data=True,
+        skip_existing=True,
+        delay_seconds=0.0,
+    )
+    assert stats_cached["fundamentals"] == 1
+    assert stats_cached["metrics"] == 1
+    assert stats_cached["prices"] == 1
+    assert stats_cached["insiders"] == 1
+    assert stats_cached["holdings"] == 1
+
+
+def test_xfinlink_fetch_index_history_snapshots_and_search_resolve(
+    tmp_path, monkeypatch
+):
+    """Test point-in-time index snapshots and search/resolve wrappers."""
+    client = XfinlinkClient(api_key="test_key", output_dir=tmp_path)
+
+    monkeypatch.setattr(
+        xfl,
+        "index",
+        lambda index_name, as_of: pd.DataFrame(
+            [{"ticker": "AAPL", "added_date": "1982-11-30", "removed_date": None}]
+        ),
+    )
+    snapshots = client.fetch_index_history_snapshots(
+        index_name="sp500",
+        dates=["2022-01-15", "2023-01-15"],
+        delay_seconds=0.0,
+        skip_existing=False,
+    )
+    assert len(snapshots) == 2
+    assert set(snapshots["as_of_date"]) == {"2022-01-15", "2023-01-15"}
+
+    # Second call with skip_existing=True loads from cached Parquet
+    cached_snapshots = client.fetch_index_history_snapshots(
+        index_name="sp500",
+        dates=["2022-01-15"],
+        skip_existing=True,
+    )
+    assert len(cached_snapshots) == 2
+
+    if hasattr(client, "search") and hasattr(xfl, "search"):
+        monkeypatch.setattr(
+            xfl, "search", lambda query, **kw: pd.DataFrame([{"ticker": "AAPL"}])
+        )
+        assert len(client.search("Apple")) == 1
+    if hasattr(client, "resolve") and hasattr(xfl, "resolve"):
+        monkeypatch.setattr(xfl, "resolve", lambda ticker, **kw: {"ticker": ticker})
+        assert client.resolve("AAPL")["ticker"] == "AAPL"

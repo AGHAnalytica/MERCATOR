@@ -132,3 +132,123 @@ def test_instruments_config_groups_and_uniqueness():
                 InstrumentEntry(ticker="aapl", full_name="Apple Duplicate"),
             ]
         )
+
+
+def test_base_analyzer_missing_api_key_raises(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="OPENAI_API_KEY is not set"):
+        DummyAnalyzer()
+
+
+def test_base_analyzer_call_openai_api_with_retry(monkeypatch):
+    from pydantic import BaseModel
+
+    class _DummySchema(BaseModel):
+        answer: str
+
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy_key")
+    analyzer = DummyAnalyzer()
+    fake_parsed = _DummySchema(answer="ok")
+    mock_completion = MagicMock()
+    mock_completion.choices = [MagicMock(message=MagicMock(parsed=fake_parsed))]
+    analyzer.client = MagicMock()
+    analyzer.client.beta.chat.completions.parse.return_value = mock_completion
+
+    result = analyzer._call_openai_api_with_retry("test prompt", _DummySchema)
+    assert result == fake_parsed
+    analyzer.client.beta.chat.completions.parse.assert_called_once()
+
+
+def test_base_analyzer_save_trends_hive_partitioned(tmp_path):
+    import pandas as pd
+
+    assert BaseAnalyzer.save_trends(pd.DataFrame(), tmp_path) is False
+
+    trends_df = pd.DataFrame(
+        [
+            {
+                "trend_id": "t1",
+                "current_time": "2026-06-04 12:00:00",
+                "instrument": "AAPL",
+                "severity": 0.75,
+            },
+            {
+                "trend_id": "t2",
+                "current_time": "2026-06-05 15:30:00",
+                "instrument": "NVDA",
+                "severity": -0.45,
+            },
+        ]
+    )
+    assert BaseAnalyzer.save_trends(trends_df, tmp_path) is True
+    part1 = list((tmp_path / "date_partition=2026-06-04").glob("*.parquet"))
+    part2 = list((tmp_path / "date_partition=2026-06-05").glob("*.parquet"))
+    assert len(part1) == 1
+    assert len(part2) == 1
+    df1 = pd.read_parquet(part1[0])
+    assert df1.iloc[0]["instrument"] == "AAPL"
+
+
+def test_topic_extractor_end_to_end_and_error_handling(monkeypatch):
+    import pandas as pd
+
+    from analytica_mercator.preprocessing.topic import ExtractedTopic, ExtractedTopics
+    from analytica_mercator.preprocessing.topic_extractor import TopicExtractor
+
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy_key")
+    extractor = TopicExtractor.build_default()
+
+    # Empty DataFrame short-circuits
+    assert extractor.process_data(pd.DataFrame()).empty
+
+    def fake_call_llm(prompt, schema):
+        if "FAIL_ARTICLE" in prompt:
+            raise RuntimeError("Simulated LLM outage")
+        return ExtractedTopics(
+            topics=[
+                ExtractedTopic(
+                    name="Fed Rate Hold",
+                    description="Federal Reserve keeps benchmark rates unchanged.",
+                )
+            ]
+        )
+
+    monkeypatch.setattr(extractor, "_call_openai_api_with_retry", fake_call_llm)
+
+    articles_df = pd.DataFrame(
+        [
+            {
+                "doc_hash": "h_valid",
+                "title": "Fed policy update",
+                "content": "FOMC holds rates steady in June meeting.",
+                "scrape_date": "2026-06-04T10:00:00Z",
+            },
+            {
+                "doc_hash": "h_empty",
+                "title": "   ",
+                "content": "",
+                "scrape_date": "2026-06-04T11:00:00Z",
+            },
+            {
+                "doc_hash": "h_fail",
+                "title": "FAIL_ARTICLE headline",
+                "content": "Body triggering simulated failure.",
+                "scrape_date": "2026-06-04T12:00:00Z",
+            },
+        ]
+    )
+
+    out = extractor.process_data(articles_df)
+    assert len(out) == 1
+    assert list(out.columns) == TopicExtractor.OUTPUT_COLUMNS
+    assert out.iloc[0]["doc_hash"] == "h_valid"
+    assert out.iloc[0]["topic_name"] == "Fed Rate Hold"
+    assert out.iloc[0]["date"] == "2026-06-04T10:00:00Z"
+
+    # Also verify _resolve_date_column when no timestamp column exists
+    no_date_df = pd.DataFrame(
+        [{"doc_hash": "h_nodate", "title": "Headline", "content": "Content"}]
+    )
+    out_nodate = extractor.extract_topics(no_date_df)
+    assert len(out_nodate) == 1
+    assert out_nodate.iloc[0]["date"] is None

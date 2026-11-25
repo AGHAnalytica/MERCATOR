@@ -742,3 +742,179 @@ def test_pit_membership_intervals_min_removed_date_wins_over_null(tmp_path):
     intervals = loader.load_membership_intervals()
     assert len(intervals) == 1
     assert intervals.iloc[0]["removed_date"] == pd.Timestamp("2018-06-15")
+
+
+@patch("analytica_mercator.backtesting.data.alpaca_news.time.sleep")
+@patch("analytica_mercator.backtesting.data.alpaca_news.requests.get")
+@patch.dict(
+    "os.environ",
+    {"ALPACA_API_KEY_ID": "fake_key", "ALPACA_API_SECRET_KEY": "fake_secret"},
+)
+def test_alpaca_fetcher_pagination_rate_limit_and_hive_flush(
+    mock_get, mock_sleep, tmp_path
+):
+    """Test 429 retry, multi-page pagination, Benzinga URL fallback, and Hive flush."""
+    from analytica_mercator.backtesting.data.alpaca_news import (
+        fetch_alpaca_historical_news,
+    )
+
+    resp_429 = MagicMock()
+    resp_429.status_code = 429
+    resp_429.headers = {"Retry-After": "1"}
+
+    resp_page1 = MagicMock()
+    resp_page1.status_code = 200
+    resp_page1.json.return_value = {
+        "news": [
+            {
+                "id": "101",
+                "headline": "Apple Earnings Beat",
+                "content": "Apple reported record quarterly services revenue.",
+                "source": "",
+                "url": "https://www.benzinga.com/node/101",
+                "created_at": "2024-01-15T14:30:00Z",
+            },
+            {
+                "id": "102",
+                "headline": "Fed Policy Update",
+                "content": "FOMC minutes show cautious stance on inflation.",
+                "source": "reuters",
+                "url": "https://reuters.com/102",
+                "created_at": "2024-02-10T18:00:00Z",
+            },
+        ],
+        "next_page_token": "tok_page_2",
+    }
+
+    resp_page2 = MagicMock()
+    resp_page2.status_code = 200
+    resp_page2.json.return_value = {
+        "news": [
+            {
+                "id": "103",
+                "headline": "Nvidia AI Demand",
+                "content": "Data center GPU demand surges in Q1.",
+                "source": "benzinga",
+                "url": "",
+                "created_at": "2024-02-12T12:00:00Z",
+            }
+        ],
+        "next_page_token": None,
+    }
+
+    mock_get.side_effect = [resp_429, resp_page1, resp_page2]
+
+    total = fetch_alpaca_historical_news(
+        start_date="2024-01-01",
+        end_date="2024-03-01",
+        max_articles=3,
+        batch_flush_size=2,
+        output_dir=str(tmp_path),
+    )
+
+    assert total == 3
+    jan_files = list((tmp_path / "year=2024" / "month=1").glob("*.parquet"))
+    feb_files = list((tmp_path / "year=2024" / "month=2").glob("*.parquet"))
+    assert len(jan_files) == 1
+    assert len(feb_files) >= 1
+
+    jan_df = pd.read_parquet(jan_files[0])
+    assert jan_df.iloc[0]["source"] == "Benzinga"
+
+
+def test_pybroker_backtester_short_positions_and_result_persistence(
+    tmp_path, monkeypatch
+):
+    """Test short selling, position reversal, and persisting Parquet output tables."""
+    xfl_dir, _ = _create_synthetic_backtest_fixtures(tmp_path)
+    dates = pd.date_range("2024-01-02", periods=10, freq="B")
+
+    # MSFT prices decline steadily (200 -> 182), ideal for a DOWN/short signal.
+    # Make MSFT active in the index so it can be shorted.
+    pd.DataFrame(
+        [
+            {"ticker": "AAPL", "added_date": "2010-01-01", "removed_date": None},
+            {"ticker": "MSFT", "added_date": "2010-01-01", "removed_date": None},
+        ]
+    ).to_parquet(xfl_dir / "constituents_sp500_latest.parquet", index=False)
+
+    signals_df = pd.DataFrame(
+        [
+            {
+                "tick_id": "t1",
+                "tick_time": f"{dates[0].strftime('%Y-%m-%d')} 21:00:00",
+                "variant": "dcim_16h",
+                "instrument": "MSFT",
+                "signal": "DOWN",
+                "confidence": 0.90,
+                "instrument_severity": -0.85,
+                "macro_context": "AGREE",
+                "n_topics": 3,
+                "topic_ids": ["id1"],
+                "rationale": "Strong bearish catalyst",
+            },
+            {
+                "tick_id": "t2",
+                "tick_time": f"{dates[2].strftime('%Y-%m-%d')} 21:00:00",
+                "variant": "dcim_16h",
+                "instrument": "MSFT",
+                "signal": "UP",
+                "confidence": 0.80,
+                "instrument_severity": 0.75,
+                "macro_context": "NONE",
+                "n_topics": 2,
+                "topic_ids": ["id2"],
+                "rationale": "Reversal to cover short",
+            },
+        ]
+    )
+
+    out_dir = tmp_path / "bt_results"
+    monkeypatch.setattr(config.paths.output, "backtest_results_dir", out_dir)
+    monkeypatch.setattr(
+        config.paths.output, "backtest_metrics_parquet", out_dir / "metrics.parquet"
+    )
+    monkeypatch.setattr(
+        config.paths.output,
+        "backtest_portfolio_parquet",
+        out_dir / "portfolio.parquet",
+    )
+    monkeypatch.setattr(
+        config.paths.output, "backtest_trades_parquet", out_dir / "trades.parquet"
+    )
+    monkeypatch.setattr(
+        config.paths.output, "backtest_orders_parquet", out_dir / "orders.parquet"
+    )
+
+    loader = BacktestDataLoader(
+        xfinlink_dir=xfl_dir,
+        market_prices_dir=tmp_path / "mp",
+        universe_index="sp500",
+    )
+    strat_cfg = PyBrokerStrategyConfig(
+        initial_cash=100_000.0,
+        allow_short=True,
+        max_long_positions=5,
+        max_short_positions=5,
+        holding_period_bars=5,
+        min_confidence=0.20,
+        position_sizing="equal",
+        enforce_point_in_time_universe=True,
+        exit_on_last_bar=True,
+    )
+    backtester = PyBrokerBacktester(
+        data_loader=loader,
+        strategy_config=strat_cfg,
+        start_date="2024-01-01",
+        end_date="2024-01-31",
+    )
+
+    summary_df = backtester.run_all_variants(
+        signals_df=signals_df,
+        variants=["dcim_16h"],
+        save_outputs=True,
+    )
+    assert len(summary_df) == 1
+    assert (out_dir / "metrics.parquet").exists()
+    assert (out_dir / "portfolio.parquet").exists()
+    assert (out_dir / "orders.parquet").exists()
