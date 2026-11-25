@@ -4207,7 +4207,7 @@ wheels = [
 
 [[package]]
 name = "xfinlink"
-version = "0.13.1"
+version = "1.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -4215,9 +4215,9 @@ dependencies = [
     { name = "rich" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/75/a2/6e3cf38f545156414b1704b254fa91aba27f2bf3284cde00b7ebcb385584/xfinlink-0.13.1.tar.gz", hash = "sha256:e1e9f0bed9e54f4150b775d2352af5dc80deb3c42a9b7201db508ec05df273d3", size = 25129, upload-time = "2026-10-01T01:23:59.956Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e8/fe/daad043231360a1254da38ac74ece003d24d5880d87becd2a6157a5dd995/xfinlink-1.0.0.tar.gz", hash = "sha256:08a669bd4293b337b3c411607af7819908664871a3c279bcfc1cf060b0f4e792", size = 31671, upload-time = "2026-11-06T02:45:38.911Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5a/ae/542e4f3ab2005c73128a2a39830cc40166c3096d5b4da4f8b4b147191479/xfinlink-0.13.1-py3-none-any.whl", hash = "sha256:9d25681a2bf71d74e6f8cd151ce2ee9f3aedd6f3dd0b18b9e7dc88ce8558b09e", size = 23819, upload-time = "2026-10-01T01:23:58.911Z" },
+    { url = "https://files.pythonhosted.org/packages/66/1a/55001af6268a03d77a374f24cb9ae66e3a5925db20b2f1beabd284409cf4/xfinlink-1.0.0-py3-none-any.whl", hash = "sha256:a0485347d33a4f70019f1e741bc85a64822f082b04945dedcc781a9f3dbd6f75", size = 30366, upload-time = "2026-11-06T02:45:37.619Z" },
 ]
 
 [[package]]
