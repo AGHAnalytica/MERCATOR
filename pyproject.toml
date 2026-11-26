@@ -7,7 +7,7 @@ name = "analytica-mercator"
 dynamic = ["version"]
 description = "AGH Analytica MERCATOR: Market Event Radar & Clustered AI Trading Orchestrator"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 license = "MIT"
 
 # Individual contributors
