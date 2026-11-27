@@ -1,15 +1,23 @@
-# AGH Analytica — MERCATOR
-## Market Event Radar & Clustered AI Trading Orchestrator
+<div align="center">
+
+![AGH Analytica — MERCATOR](assets/agh_analytica_mercator_baner.png)
 
 [![Status](https://img.shields.io/badge/Status-Active-0077B5?style=flat-square&labelColor=2f3436)](https://github.com/AGHAnalytica/MERCATOR)
-[![Python](https://img.shields.io/badge/Python-3.11+-0077B5?style=flat-square&labelColor=2f3436&logo=python&logoColor=white)](https://www.python.org/)
+[![License](https://img.shields.io/badge/License-MIT-0077B5?style=flat-square&labelColor=2f3436)](https://github.com/AGHAnalytica/MERCATOR/blob/main/LICENSE.md)
+[![Python](https://img.shields.io/badge/Python-3.11.5+-0077B5?style=flat-square&labelColor=2f3436&logo=python&logoColor=white)](https://www.python.org/)
 [![OpenAI](https://img.shields.io/badge/LLM-OpenAI-0077B5?style=flat-square&labelColor=2f3436)](https://platform.openai.com/)
 [![PyBroker](https://img.shields.io/badge/Backtest-PyBroker-0077B5?style=flat-square&labelColor=2f3436)](https://www.pybroker.com/)
 [![uv](https://img.shields.io/badge/uv-Astral-0077B5?style=flat-square&labelColor=2f3436&logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
 [![Sphinx](https://img.shields.io/badge/Docs-Sphinx-0077B5?style=flat-square&labelColor=2f3436&logo=sphinx&logoColor=white)](https://www.sphinx-doc.org/)
 [![Wiki](https://img.shields.io/badge/Wiki-Documentation-0077B5?style=flat-square&labelColor=2f3436&logo=github&logoColor=white)](https://github.com/AGHAnalytica/MERCATOR/wiki)
 
-Project developed by the **[AGH Analytica Student Research Group](https://analytica.agh.edu.pl/)** @ **[AGH University of Krakow](https://www.agh.edu.pl/)**
+</div>
+
+> *"Mercator mapped the world’s winds to navigate the storm — we map the storm of financial news, turning market noise into clear trading directions."*
+
+**MERCATOR** (**M**arket **E**vent **R**adar & **C**lustered **A**I **T**rading **OR**chestrator) is an AI-driven financial news radar and quantitative trading system developed by the **[AGH Analytica Student Research Group](https://analytica.agh.edu.pl/)** @ **[AGH University of Krakow](https://www.agh.edu.pl/)**.
+
+Every day, thousands of articles move the markets — some affect individual companies, while others shift the entire macroeconomic climate. **MERCATOR** continuously scans global news streams, filters out market noise, and processes information through two parallel paths: tracking company-specific events alongside broader macro trends to generate data-driven trading signals.
 
 ---
 
