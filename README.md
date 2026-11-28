@@ -9,7 +9,7 @@
 [![PyBroker](https://img.shields.io/badge/Backtest-PyBroker-0077B5?style=flat-square&labelColor=2f3436)](https://www.pybroker.com/)
 [![uv](https://img.shields.io/badge/uv-Astral-0077B5?style=flat-square&labelColor=2f3436&logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
 [![Sphinx](https://img.shields.io/badge/Docs-Sphinx-0077B5?style=flat-square&labelColor=2f3436&logo=sphinx&logoColor=white)](https://www.sphinx-doc.org/)
-[![Wiki](https://img.shields.io/badge/Wiki-Documentation-0077B5?style=flat-square&labelColor=2f3436&logo=github&logoColor=white)](https://github.com/AGHAnalytica/MERCATOR/wiki)
+[![Wiki](https://img.shields.io/badge/Docs-Wiki-0077B5?style=flat-square&labelColor=2f3436&logo=github&logoColor=white)](https://github.com/AGHAnalytica/MERCATOR/wiki)
 
 </div>
 
