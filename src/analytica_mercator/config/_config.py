@@ -11,6 +11,7 @@ from ._hyperparams import Hyperparams
 from ._instruments import InstrumentsConfig
 from ._paths import Paths
 from ._severity import Severity
+from ._source_registry import SourceEntry, load_sources
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 _YAML_DIR = REPO_ROOT / "configs"
@@ -26,6 +27,7 @@ class Config(BaseModel):
     severity: Severity
     backtesting: BacktestingConfig = BacktestingConfig()
     sources: dict[str, Annotated[float, Field(ge=0.0, le=1.0)]] = {}
+    source_registry: dict[str, SourceEntry] = Field(default_factory=dict)
     instruments: InstrumentsConfig = InstrumentsConfig()
 
 
@@ -47,6 +49,7 @@ def _load_config() -> Config:
         severity=_load_yaml_section("severity.yaml", "severity"),
         backtesting=_load_yaml_section("backtesting.yaml", "backtesting"),
         sources=_load_yaml_section("sources.yaml", "sources"),
+        source_registry=load_sources(_YAML_DIR / "source_registry.yaml"),
         instruments=_load_yaml_section("instruments.yaml", "instruments"),
     )
 

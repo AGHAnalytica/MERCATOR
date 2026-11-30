@@ -1,0 +1,431 @@
+# Data source registry. Changes only via PR.
+# status: allowed | forbidden | unknown | license_required
+version: 1
+sources:
+  cnbc:
+    name: "CNBC"
+    domain: "www.cnbc.com"
+    status: forbidden
+    method: none
+    robots:
+      url: "https://www.cnbc.com/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/preview/"
+        - "/undefined/"
+        - "/proplayer"
+        - "/appchart/*"
+        - "/search/*"
+        - "/search"
+        - "/zephr/*"
+        - "/blaize/*"
+      crawl_delay: null
+    tos:
+      url: "https://www.versantmedia.com/terms/prohibited-actions"
+      forbids_automated_access: true
+      notes: "Versant Media Prohibited Actions sec. 12-13 forbid automated/manual extraction, scraping, aggregation, and derivative works whether for profit or for no profit."
+    alternatives:
+      - type: api
+        notes: "Tiingo News API or Alpaca News API (pending redistribution review)"
+      - type: license
+        notes: "Check university access to Factiva / press databases"
+    paywall: true
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: "robots.txt allows * on news paths but explicitly blocks AI and trading bots (TradingBot, trading-pipeline, StockMarketAnalyser)."
+
+  apnews:
+    name: "AP News"
+    domain: "apnews.com"
+    status: license_required
+    method: none
+    robots:
+      url: "https://apnews.com/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/*.rss"
+        - "/api/v2/feed/"
+        - "/search?q=*"
+        - "/press-release/*"
+      crawl_delay: null
+    tos:
+      url: "https://apnews.com/termsofservice"
+      forbids_automated_access: true
+      notes: "Sec. 3.B and 4.A prohibit automated access/scraping without written permission and forbid using content to inform, train, test, or validate AI/ML systems."
+    alternatives:
+      - type: api
+        notes: "Official AP Media API (requires license) or licensed news APIs (Tiingo/Alpaca)"
+    paywall: false
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: "robots.txt blocks /*.rss and major AI crawlers."
+
+  bbc_uk:
+    name: "BBC (UK)"
+    domain: "www.bbc.co.uk"
+    status: forbidden
+    method: none
+    robots:
+      url: "https://www.bbc.co.uk/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/search/"
+        - "/iplayer/search"
+        - "/news/0"
+      crawl_delay: null
+    tos:
+      url: "https://www.bbc.co.uk/terms"
+      forbids_automated_access: true
+      notes: "Header in robots.txt and ToS forbid scraping, LLM/RAG usage, summaries, dataset creation, and explicitly opt out of EU DSM Art. 4 TDM exception."
+    alternatives:
+      - type: api
+        notes: "Licensed news APIs (Tiingo, Alpaca)"
+      - type: license
+        notes: "University press archives"
+    paywall: false
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: ""
+
+  bbc_com:
+    name: "BBC (Global)"
+    domain: "www.bbc.com"
+    status: forbidden
+    method: none
+    robots:
+      url: "https://www.bbc.com/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/search/"
+        - "/news/0"
+        - "/storyworks/preview/*"
+      crawl_delay: null
+    tos:
+      url: "https://www.bbc.co.uk/terms"
+      forbids_automated_access: true
+      notes: "Same BBC Terms of Use and robots.txt anti-scraping/AI/TDM opt-out header as www.bbc.co.uk."
+    alternatives:
+      - type: api
+        notes: "Licensed news APIs (Tiingo, Alpaca)"
+    paywall: false
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: ""
+
+  bbc_feeds:
+    name: "BBC RSS Feeds"
+    domain: "feeds.bbci.co.uk"
+    status: forbidden
+    method: none
+    robots:
+      url: "https://feeds.bbci.co.uk/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/cgi-bin"
+        - "/cgi-perl"
+        - "/mpapps"
+        - "/mpsearch"
+      crawl_delay: null
+    tos:
+      url: "https://www.bbc.co.uk/terms"
+      forbids_automated_access: true
+      notes: "Subject to BBC Terms of Use forbidding AI/LLM processing, summaries, and dataset creation."
+    alternatives:
+      - type: api
+        notes: "Licensed news APIs (Tiingo, Alpaca)"
+    paywall: false
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: "RSS feed domain used by BBCScraper; article links resolve to bbc.co.uk / bbc.com."
+
+  marketwatch:
+    name: "MarketWatch"
+    domain: "www.marketwatch.com"
+    status: license_required
+    method: none
+    robots:
+      url: "https://www.marketwatch.com/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/"
+      crawl_delay: null
+    tos:
+      url: "https://www.dowjones.com/terms-of-use/"
+      forbids_automated_access: true
+      notes: "robots.txt notice prohibits automated collection without express written permission from Dow Jones (copyright@dowjones.com)."
+    alternatives:
+      - type: license
+        notes: "Ask the university about Dow Jones / Factiva access"
+      - type: api
+        notes: "Tiingo News API or Alpaca News API"
+    paywall: true
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: ""
+
+  dowjones_feeds:
+    name: "Dow Jones RSS Feeds (MarketWatch)"
+    domain: "feeds.content.dowjones.io"
+    status: license_required
+    method: none
+    robots:
+      url: "https://feeds.content.dowjones.io/robots.txt"
+      http_status: 403
+      browser_checked: true
+      disallowed_paths: []
+      crawl_delay: null
+    tos:
+      url: "https://www.dowjones.com/terms-of-use/"
+      forbids_automated_access: true
+      notes: "Dow Jones feed domain subject to Dow Jones Terms of Use; requires permission for automated collection."
+    alternatives:
+      - type: license
+        notes: "Ask the university about Dow Jones / Factiva access"
+    paywall: true
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: "Returns HTTP 403 S3 AccessDenied XML in both bot and browser."
+
+  pap_biznes:
+    name: "PAP Biznes"
+    domain: "biznes.pap.pl"
+    status: license_required
+    method: none
+    robots:
+      url: "https://biznes.pap.pl/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/api"
+        - "/search/"
+        - "/serwis/"
+        - "/wyszukiwarka"
+      crawl_delay: null
+    tos:
+      url: "https://biznes.pap.pl/regulamin"
+      forbids_automated_access: true
+      notes: "Sec. 2.10-2.11 restrict content to personal use only and prohibit copying in whole or part; full feed requires commercial PAP license."
+    alternatives:
+      - type: license
+        notes: "Commercial or academic PAP Biznes feed license"
+      - type: api
+        notes: "Official GPW ESPI/EBI regulatory filings"
+    paywall: true
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: "Full article pages are behind Incapsula WAF; RSS-only status pending supervisor confirmation."
+
+  bankier_pl:
+    name: "Bankier.pl"
+    domain: "www.bankier.pl"
+    status: license_required
+    method: none
+    robots:
+      url: "https://www.bankier.pl/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/content"
+        - "/e/"
+        - "/analiza-techniczna/*"
+        - "/gielda/notowania/akcje/charts"
+      crawl_delay: null
+    tos:
+      url: "https://apps.bonnier.pl/img/regulamin.pdf"
+      forbids_automated_access: true
+      notes: "Bonnier Business Polska Terms sec. 4.2 restrict use to web browser reading and sec. 4.2.1-4.2.5 forbid copying/summaries without agreement; only RSS partial feed (sec. 2.2(B)) and title+first paragraph quote with link (sec. 4.4) are permitted."
+    alternatives:
+      - type: rss
+        notes: "Consider RSS-only title+lead mode pending supervisor confirmation"
+      - type: api
+        notes: "Official GPW ESPI/EBI regulatory filings"
+    paywall: true
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: "robots.txt blocks GPTBot, CCbot, Google-Extended, Bard; current scraper fetches full HTML."
+
+  reuters:
+    name: "Reuters"
+    domain: "www.reuters.com"
+    status: license_required
+    method: none
+    robots:
+      url: "https://www.reuters.com/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/"
+      crawl_delay: null
+    tos:
+      url: "https://www.reuters.com/info-pages/terms-of-use/"
+      forbids_automated_access: true
+      notes: "robots.txt notice prohibits automated collection without prior written consent via reutersagency.com."
+    alternatives:
+      - type: license
+        notes: "Reuters Connect / Refinitiv API"
+    paywall: true
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: "Planned candidate source; scraping disallowed."
+
+  investing_com:
+    name: "Investing.com"
+    domain: "www.investing.com"
+    status: unknown
+    method: none
+    robots:
+      url: "https://www.investing.com/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/pro/"
+        - "/news/pro/"
+        - "/news/press-releases"
+        - "/news/filings/"
+      crawl_delay: null
+    tos:
+      url: null
+      forbids_automated_access: null
+      notes: "Pending full ToS review (planned source)."
+    alternatives:
+      - type: api
+        notes: "Official licensed financial news APIs"
+    paywall: true
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: ""
+
+  money_pl:
+    name: "Money.pl"
+    domain: "www.money.pl"
+    status: unknown
+    method: none
+    robots:
+      url: "https://www.money.pl/robots.txt"
+      http_status: 200
+      browser_checked: true
+      disallowed_paths:
+        - "/admin/"
+        - "/auth/*"
+        - "/v1/*"
+        - "/portfel/kup/"
+      crawl_delay: null
+    tos:
+      url: null
+      forbids_automated_access: null
+      notes: "Pending full ToS review (planned source)."
+    alternatives:
+      - type: api
+        notes: "Official GPW ESPI/EBI regulatory filings"
+    paywall: false
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: "robots.txt blocks GPTBot, CCBot, Bytespider."
+
+  sec_edgar:
+    name: "SEC EDGAR"
+    domain: "www.sec.gov"
+    status: unknown
+    method: api
+    robots:
+      url: "https://www.sec.gov/robots.txt"
+      http_status: 200
+      browser_checked: false
+      disallowed_paths:
+        - "/core/"
+        - "/profiles/"
+      crawl_delay: null
+    tos:
+      url: null
+      forbids_automated_access: false
+      notes: "Official US government public filings API (<=10 req/s, descriptive User-Agent required); pending manual policy link verification in Issue #41."
+    alternatives:
+      - type: api
+        notes: "SEC EDGAR submissions / bulk data API"
+    paywall: false
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: ""
+
+  tiingo:
+    name: "Tiingo News API"
+    domain: "api.tiingo.com"
+    status: unknown
+    method: api
+    robots:
+      url: "https://api.tiingo.com/robots.txt"
+      http_status: 200
+      browser_checked: false
+      disallowed_paths:
+        - "/admin"
+      crawl_delay: null
+    tos:
+      url: null
+      forbids_automated_access: null
+      notes: "Authenticated REST API; pending API tier and redistribution/Kaggle export review (Issue #48)."
+    alternatives:
+      - type: api
+        notes: "Official Tiingo News API"
+    paywall: true
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: ""
+
+  alpaca:
+    name: "Alpaca News API"
+    domain: "data.alpaca.markets"
+    status: unknown
+    method: api
+    robots:
+      url: "https://data.alpaca.markets/robots.txt"
+      http_status: 401
+      browser_checked: false
+      disallowed_paths: []
+      crawl_delay: null
+    tos:
+      url: null
+      forbids_automated_access: null
+      notes: "Authenticated Market Data API (HTTP 401 without credentials); pending redistribution ToS review."
+    alternatives:
+      - type: api
+        notes: "Official Alpaca Market Data News API"
+    paywall: false
+    fetch_delay: null
+    user_agent: null
+    checked_by: "Michał Hałas"
+    checked_at: 2026-11-30
+    notes: ""
