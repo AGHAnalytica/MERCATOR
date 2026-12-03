@@ -1,14 +1,35 @@
 """Tests for BaseScraper modularity, deduplication and robots.txt compliance."""
 
+from datetime import date
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pandas as pd
 import requests
 
+from analytica_mercator.config import SourceEntry
 from analytica_mercator.scraping import BaseScraper, run_real_scrapers
 
 ROBOTS_TXT = "User-agent: *\nDisallow: /private/\nCrawl-delay: 3\n"
+
+
+def _allowed_entry(domain: str) -> SourceEntry:
+    """Build a minimal allowed source registry entry for a test domain."""
+    return SourceEntry.model_validate(
+        {
+            "name": domain,
+            "domain": domain,
+            "status": "allowed",
+            "robots": {
+                "url": f"https://{domain}/robots.txt",
+                "browser_checked": False,
+            },
+            "tos": {},
+            "paywall": False,
+            "checked_by": "test",
+            "checked_at": date(2026, 1, 1),
+        }
+    )
 
 
 class _DummySocialScraper(BaseScraper):
@@ -145,6 +166,9 @@ def _scraper_with_robots(
     scraper = _DummySocialScraper(
         history_file=str(tmp_path / "history.parquet"), posts=[]
     )
+    scraper.source_registry = {
+        domain: _allowed_entry(domain) for domain in ("example.com", "other.com")
+    }
 
     def fake_get(url: str, timeout: int | None = None) -> MagicMock:
         if url.endswith("/robots.txt"):

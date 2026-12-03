@@ -1,11 +1,12 @@
 """Offline tests for Bankier.pl, MarketWatch, PAP Biznes and RSS feed-only mode."""
 
 from collections.abc import Sequence
+from datetime import date
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from analytica_mercator.config import config
+from analytica_mercator.config import SourceEntry, config
 from analytica_mercator.scraping import (
     BankierScraper,
     BaseScraper,
@@ -26,6 +27,25 @@ ARTICLE_HTML = (
 )
 
 
+def _allowed_entry(domain: str) -> SourceEntry:
+    """Build a minimal allowed source registry entry for a test domain."""
+    return SourceEntry.model_validate(
+        {
+            "name": domain,
+            "domain": domain,
+            "status": "allowed",
+            "robots": {
+                "url": f"https://{domain}/robots.txt",
+                "browser_checked": False,
+            },
+            "tos": {},
+            "paywall": False,
+            "checked_by": "test",
+            "checked_at": date(2026, 1, 1),
+        }
+    )
+
+
 def _rss(items: Sequence[dict[str, str]]) -> str:
     """Build an RSS 2.0 document from ``title``/``link``/``date``/``description``."""
     item_xml = "".join(
@@ -40,6 +60,10 @@ def _rss(items: Sequence[dict[str, str]]) -> str:
 def _serve_feeds(scraper: BaseScraper, feeds: dict[str, str]):
     """Patch ``fetch_html`` so each feed URL returns its canned RSS document."""
     scraper.rss_feeds = list(feeds)
+    scraper.source_registry = {}
+    for feed_url in feeds:
+        hostname = scraper._extract_hostname(feed_url)
+        scraper.source_registry[hostname] = _allowed_entry(hostname)
     return patch.object(scraper, "fetch_html", side_effect=feeds.get)
 
 
@@ -198,6 +222,7 @@ def test_apnews_scraper_discovers_hub_links_and_extracts_articles(tmp_path):
 
     history = str(tmp_path / "ap_history.parquet")
     scraper = APNewsScraper(history_file=history)
+    scraper.source_registry = {"apnews.com": _allowed_entry("apnews.com")}
     scraper.hub_urls = ["https://apnews.com/hub/business"]
 
     hub_html = """

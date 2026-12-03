@@ -17,7 +17,7 @@ import aiohttp
 import pandas as pd
 import requests
 
-from analytica_mercator.config import config
+from analytica_mercator.config import SourceEntry, config
 from analytica_mercator.preprocessing.clean_data import (
     MIN_ARTICLE_LENGTH,
     clean_html_content,
@@ -29,6 +29,10 @@ from analytica_mercator.preprocessing.clean_data import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class SourceNotAllowedError(RuntimeError):
+    """Raised when a source is unregistered or is not allowed for scraping."""
 
 
 class BaseScraper(ABC):
@@ -55,6 +59,7 @@ class BaseScraper(ABC):
         history_file: str | None = None,
         min_content_length: int = MIN_ARTICLE_LENGTH,
         fetch_delay: float | None = None,
+        source_registry: dict[str, SourceEntry] | None = None,
     ) -> None:
         """Initialize the scraper session and load deduplication history.
 
@@ -62,8 +67,14 @@ class BaseScraper(ABC):
             history_file: Parquet path for scraped URL/hash history.
             min_content_length: Minimum cleaned character count to accept an item.
             fetch_delay: Polite delay in seconds before synchronous HTTP requests.
+            source_registry: Optional hostname-keyed source registry override.
         """
         scraping_cfg = config.hyperparams.scraping
+        self.source_registry: dict[str, SourceEntry] = (
+            dict(source_registry)
+            if source_registry is not None
+            else dict(config.source_registry)
+        )
         self.session = requests.Session()
         self.session.headers.update(
             {
@@ -89,6 +100,53 @@ class BaseScraper(ABC):
         self._known_urls: set[str] = set(self.history_df["url"].dropna().astype(str))
         self._new_history_rows: list[dict[str, Any]] = []
         self._robots_parsers: dict[str, RobotFileParser] = {}
+
+    @staticmethod
+    def _extract_hostname(url_or_domain: str) -> str:
+        """Extract a normalized hostname from a URL or bare domain.
+
+        Args:
+            url_or_domain: Full URL or bare hostname.
+
+        Returns:
+            Lowercase hostname.
+
+        Raises:
+            ValueError: If no hostname can be extracted.
+        """
+        if "://" in url_or_domain:
+            hostname = urlsplit(url_or_domain).hostname
+        else:
+            hostname = urlsplit(f"https://{url_or_domain.strip()}").hostname
+        if not hostname:
+            raise ValueError(f"Could not extract hostname from: {url_or_domain!r}")
+        return hostname.lower()
+
+    def _ensure_source_allowed(self, url_or_domain: str) -> SourceEntry:
+        """Require a registered source whose status permits scraping.
+
+        Args:
+            url_or_domain: Full URL or bare hostname to validate.
+
+        Returns:
+            The allowed source entry.
+
+        Raises:
+            SourceNotAllowedError: If the source is missing or not allowed.
+        """
+        host = self._extract_hostname(url_or_domain)
+        entry = self.source_registry.get(host)
+        if entry is None:
+            raise SourceNotAllowedError(
+                f"Source '{host}' is not registered in source_registry.yaml. "
+                "Add and review an entry via PR before scraping."
+            )
+        if entry.status != "allowed":
+            raise SourceNotAllowedError(
+                f"Source '{host}' ({entry.name}) has status '{entry.status}'; "
+                "only 'allowed' sources may be scraped."
+            )
+        return entry
 
     def _load_history(self) -> pd.DataFrame:
         """Load historical deduplication records from Parquet."""
@@ -178,6 +236,7 @@ class BaseScraper(ABC):
             Response body text, or ``None`` if disallowed by ``robots.txt``,
             rate-limited/blocked, or on network error.
         """
+        self._ensure_source_allowed(url)
         user_agent = str(self.session.headers["User-Agent"])
         parser = self._get_robots_parser(url)
         if not parser.can_fetch(user_agent, url):
@@ -216,6 +275,9 @@ class BaseScraper(ABC):
             List of ``(url, response_text)`` tuples (empty string on failure).
             URLs disallowed by ``robots.txt`` are omitted.
         """
+        for url in urls:
+            self._ensure_source_allowed(url)
+
         user_agent = str(self.session.headers["User-Agent"])
 
         allowed_urls = [
@@ -231,7 +293,7 @@ class BaseScraper(ABC):
         for url in allowed_urls:
             delay = self._get_robots_parser(url).crawl_delay(user_agent)
             if delay:
-                crawl_delays[urlsplit(url).hostname] = float(delay)
+                crawl_delays[self._extract_hostname(url)] = float(delay)
         domain_locks = {host: asyncio.Lock() for host in crawl_delays}
 
         limit = (
@@ -263,7 +325,7 @@ class BaseScraper(ABC):
                         return url, ""
 
             async def fetch(url: str) -> tuple[str, str]:
-                host = urlsplit(url).hostname
+                host = self._extract_hostname(url)
                 lock = domain_locks.get(host)
                 if lock is None:
                     return await download(url)
@@ -359,7 +421,7 @@ class BaseScraper(ABC):
         return urlunsplit(stripped_url)
 
     def _get_robots_parser(self, url: str) -> RobotFileParser:
-        """Return the cached ``robots.txt`` parser for the URL's root domain.
+        """Return the cached ``robots.txt`` parser keyed by lowercase hostname.
 
         Follows RFC 9309: 2xx responses are parsed, 4xx means no rules (allow
         all); 429, 5xx or a network error disallows the whole domain.
@@ -368,39 +430,39 @@ class BaseScraper(ABC):
             url: Any URL on the target domain.
 
         Returns:
-            Parser for ``{scheme}://{netloc}/robots.txt``.
+            Parser for the scheme, hostname, and optional port's robots URL.
         """
         parts = urlsplit(url)
-        root = f"{parts.scheme}://{parts.netloc.lower()}"
+        host = self._extract_hostname(url)
 
-        if root in self._robots_parsers:
-            return self._robots_parsers[root]
+        if host in self._robots_parsers:
+            return self._robots_parsers[host]
 
         parser = RobotFileParser()
+        authority = f"{host}:{parts.port}" if parts.port else host
+        robots_url = f"{parts.scheme}://{authority}/robots.txt"
         try:
-            response = self.session.get(
-                f"{root}/robots.txt", timeout=self.request_timeout
-            )
+            response = self.session.get(robots_url, timeout=self.request_timeout)
         except requests.exceptions.RequestException as e:
-            logger.warning(f"Could not fetch robots.txt {root}: {e}")
+            logger.warning(f"Could not fetch robots.txt for {host}: {e}")
             parser.disallow_all = True
         else:
             if 200 <= response.status_code < 300:
                 parser.parse(response.text.splitlines())
             elif 400 <= response.status_code < 500 and response.status_code != 429:
                 logger.warning(
-                    f"robots.txt for {root} returned {response.status_code};"
-                    " treating as no restrictions."
+                    f"robots.txt for {host} returned {response.status_code}; "
+                    "treating as no restrictions."
                 )
                 parser.parse([])
             else:
                 logger.warning(
-                    f"robots.txt for {root} returned {response.status_code}; "
+                    f"robots.txt for {host} returned {response.status_code}; "
                     "disallowing all URLs."
                 )
                 parser.disallow_all = True
 
-        self._robots_parsers[root] = parser
+        self._robots_parsers[host] = parser
         return parser
 
     def _run_rss_pipeline(
@@ -429,6 +491,9 @@ class BaseScraper(ABC):
         Returns:
             DataFrame of newly scraped articles with :attr:`ARTICLE_COLUMNS`.
         """
+        for rss_url in rss_feeds:
+            self._ensure_source_allowed(rss_url)
+
         pending_articles: dict[str, dict[str, str]] = {}
 
         for rss_url in rss_feeds:
