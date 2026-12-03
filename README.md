@@ -27,7 +27,7 @@ Every day, thousands of articles move the markets — some affect individual com
 - **Dual-Path Financial NLP**: Strictly decoupled micro sentiment mapping (`upper_path`) and HDBSCAN macroeconomic narrative clustering + climate overlay (`lower_path`).
 - **Compute-Once Parquet `FeatureStore`**: Extracts topics, embeddings, and instrument impacts once per SHA-256 `doc_hash`; every 15-minute tick scores all 6 configured A/B/n severity variants with **zero** repeated upper-path LLM calls.
 - **5-Phase DCIM & Deterministic Signal Fusion**: Exponential time decay, per-publisher echo-chamber penalty, cross-source consensus bonus, breaking-news velocity surge, and macro-veto confidence gating.
-- **Survivorship-Free Historical Replay & Backtesting**: Chronological replay over historical news archives paired with **Xfinlink** point-in-time index rosters (`in_index` guard), **Yahoo Finance** macro ETFs, $T+1$ execution lag, and **PyBroker** portfolio evaluation.
+- **Survivorship-Free Historical Replay & Backtesting**: Chronological replay over historical news archives paired with **Xfinlink** point-in-time index rosters (`in_index` guard), **Yahoo Finance** macro ETFs, T+1 execution lag, and **PyBroker** portfolio evaluation.
 - **Typed YAML Configuration**: Every path, instrument, publisher credibility weight, severity variant, and backtest knob is Pydantic-validated in [`configs/`](configs/).
 
 ---

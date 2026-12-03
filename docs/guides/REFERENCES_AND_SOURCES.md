@@ -6,7 +6,7 @@ This document catalogs MERCATOR's live and historical news sources, publisher cr
 
 ## 1. Live News Sources & Publisher Credibility Weights
 
-Credibility weights $w_i \in [0, 1]$ in [`configs/sources.yaml`](../../configs/sources.yaml) scale article impact in both Upper Path severity models (`baseline`, `dcim`, `abnormal_volume`) and Lower Path macro intensity (`decayed_weighted`). Unknown or unconfigured publishers default conservatively to `0.5`.
+Credibility weights `w ∈ [0, 1]` in [`configs/sources.yaml`](../../configs/sources.yaml) scale article impact in both Upper Path severity models (`baseline`, `dcim`, `abnormal_volume`) and Lower Path macro intensity (`decayed_weighted`). Unknown or unconfigured publishers default conservatively to `0.5`.
 
 | Publisher | Credibility Weight | Live Scraper | Ingestion Mode | Notes |
 | :--- | :---: | :--- | :--- | :--- |
@@ -67,7 +67,7 @@ MERCATOR's mathematical design and backtesting methodology draw on the following
 3. **Financial Domain Sentiment Modeling**:
    - Loughran, T., & McDonald, B. (2011). *When Is a Liability Not a Liability? Textual Analysis, Dictionaries, and 10-Ks*. The Journal of Finance, 66(1), 35–65. — Motivates domain-specific financial prompting and discrete 5-point impact quantization.
 4. **Density-Based Semantic Clustering (Lower Path)**:
-   - Campello, R. J. G. B., Moulavi, D., & Sander, J. (2013). *Density-Based Clustering Based on Hierarchical Density Estimates* (HDBSCAN). PAKDD 2013. — Used via `scikit-learn` to discover variable-density macroeconomic narratives without pre-specifying cluster count $k$ while automatically rejecting noise.
+   - Campello, R. J. G. B., Moulavi, D., & Sander, J. (2013). *Density-Based Clustering Based on Hierarchical Density Estimates* (HDBSCAN). PAKDD 2013. — Used via `scikit-learn` to discover variable-density macroeconomic narratives without pre-specifying cluster count `k` while automatically rejecting noise.
 5. **Backtesting Rigor, Look-Ahead & Survivorship Bias**:
    - Bailey, D. H., Borwein, J. M., López de Prado, M., & Zhu, Q. J. (2014). *Pseudo-Mathematics and Financial Charlatanism: The Effects of Backtest Overfitting on Out-of-Sample Performance*. Notices of the AMS, 61(5), 458–471.
-   - López de Prado, M. (2018). *Advances in Financial Machine Learning*. Wiley. — Motivates point-in-time constituent checks (`in_index`), as-reported (`version="original"`) SEC filings, $T+1$ execution lag (`buy_delay = 1`), transaction fee modeling, and PyBroker bootstrap confidence intervals.
+   - López de Prado, M. (2018). *Advances in Financial Machine Learning*. Wiley. — Motivates point-in-time constituent checks (`in_index`), as-reported (`version="original"`) SEC filings, T+1 execution lag (`buy_delay = 1`), transaction fee modeling, and PyBroker bootstrap confidence intervals.
