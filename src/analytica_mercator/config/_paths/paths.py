@@ -19,7 +19,6 @@ def _resolve_repo_path(v: Any) -> Path:
 class InputPaths(BaseModel):
     """Static reference tables and latest scrape inputs."""
 
-    instruments: Path
     instruments_large: Path = Path("data/instruments/instruments_sample_large.csv")
     topics: Path
     articles: Path

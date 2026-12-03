@@ -12,8 +12,6 @@ paths:
   # 1. Input Reference Tables & Sample Datasets (InputPaths)
   # ----------------------------------------------------------------------------
   input:
-    # Target instrument universe CSV (columns: `ticker`, `full_name`)
-    instruments: "data/instruments/instruments_sample.csv"
     # Extended instrument universe CSV for large-scale runs & historical filtering
     instruments_large: "data/instruments/instruments_sample_large.csv"
     # Sample pre-extracted topics CSV for standalone analyzer testing
