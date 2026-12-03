@@ -1,6 +1,6 @@
 """Historical news feature ingestion and chronological tick replay orchestrator.
 
-Bridges filtered historical news archives (``alpaca_news_filtered.parquet``) and the
+Bridges filtered historical news archives (``news_filtered.parquet``) and the
 PyBroker simulation engine by ingesting article features in checkpointed batches into
 an unpruned historical :class:`FeatureStore` and replaying :class:`TickRunner`
 chronologically across historical timestamps without future look-ahead bias.
