@@ -206,3 +206,32 @@ def test_upper_path_summarize_instrument_fallback_on_llm_error(monkeypatch):
     summary = analyzer._summarize_instrument("AAPL", group)
     assert summary["title"] == "Data aggregation error"
     assert summary["llm_direction"] == "neutral"
+
+
+def test_calculate_instrument_severity_dispatches_all_models(monkeypatch):
+    from analytica_mercator.config import config
+
+    analyzer = _analyzer()
+    analyzer.current_time = NOW
+    aapl_group = _mapped_df()
+    aapl_group = aapl_group[aapl_group["instrument"] == "AAPL"]
+
+    monkeypatch.setattr(config.hyperparams.models, "severity_model", "baseline")
+    sev_baseline = analyzer._calculate_instrument_severity(aapl_group)
+
+    monkeypatch.setattr(config.hyperparams.models, "severity_model", "dcim")
+    sev_dcim = analyzer._calculate_instrument_severity(aapl_group)
+
+    monkeypatch.setattr(config.hyperparams.models, "severity_model", "abnormal_volume")
+    sev_abnvol = analyzer._calculate_instrument_severity(
+        aapl_group, context={"baseline_count": 1.0}
+    )
+
+    monkeypatch.setattr(config.hyperparams.models, "severity_model", "nonexistent")
+    sev_fallback = analyzer._calculate_instrument_severity(aapl_group)
+
+    assert sev_baseline > 0.0
+    assert sev_dcim > 0.0
+    assert sev_abnvol > 0.0
+    assert sev_dcim != sev_baseline
+    assert sev_fallback == sev_dcim

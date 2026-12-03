@@ -93,7 +93,7 @@ dependencies = [
 Homepage = "https://analytica.agh.edu.pl/"
 Repository = "https://github.com/AGHAnalytica/MERCATOR"
 Wiki = "https://github.com/AGHAnalytica/MERCATOR/wiki"
-Documentation = "TODO"
+Documentation = "https://github.com/AGHAnalytica/MERCATOR/tree/main/docs/guides"
 Issues = "https://github.com/AGHAnalytica/MERCATOR/issues"
 
 [project.scripts]

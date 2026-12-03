@@ -17,12 +17,9 @@ def _resolve_repo_path(v: Any) -> Path:
 
 
 class InputPaths(BaseModel):
-    """Static reference tables and latest scrape inputs."""
+    """Static reference tables and ad-hoc test inputs."""
 
-    instruments: Path
     instruments_large: Path = Path("data/instruments/instruments_sample_large.csv")
-    topics: Path
-    articles: Path
     articles_large: Path = Path("data/scraping/articles_sample_large.csv")
 
     @field_validator("*", mode="before")
@@ -83,10 +80,11 @@ class LogsPaths(BaseModel):
 
 
 class CachePaths(BaseModel):
-    """Rolling Parquet caches for topic features and scraper deduplication."""
+    """Rolling Parquet caches for topic features, scraper history, and latest batch."""
 
     feature_store: Path
     scraped_history: Path = Path("data/scraping/scraped_history.parquet")
+    latest_articles: Path = Path("data/scraping/latest_articles.parquet")
 
     @field_validator("*", mode="before")
     @classmethod
