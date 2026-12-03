@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
@@ -48,6 +48,17 @@ class AlpacaConfig(BaseModel):
     max_retries: int = 5
     request_timeout: int = 30
     request_delay: float = 0.1
+
+
+class SecEdgarConfig(BaseModel):
+    """SEC EDGAR submissions API endpoints, rate limits, and Form 8-K item filter."""
+
+    submissions_url: str = "https://data.sec.gov/submissions/CIK{cik}.json"
+    tickers_url: str = "https://www.sec.gov/files/company_tickers.json"
+    max_requests_per_second: float = Field(default=10.0, gt=0, le=10)
+    request_timeout: int = 30
+    max_retries: int = 5
+    target_items: list[str] = ["1.01", "1.02", "2.02", "4.02"]
 
 
 class XfinlinkConfig(BaseModel):
@@ -117,6 +128,7 @@ class BacktestingConfig(BaseModel):
     timeframe: TimeframeConfig = TimeframeConfig()
     data: BacktestingDataConfig = BacktestingDataConfig()
     alpaca: AlpacaConfig = AlpacaConfig()
+    sec_edgar: SecEdgarConfig = SecEdgarConfig()
     xfinlink: XfinlinkConfig = XfinlinkConfig()
     filtering: NewsFilteringConfig = NewsFilteringConfig()
     strategy: PyBrokerStrategyConfig = PyBrokerStrategyConfig()

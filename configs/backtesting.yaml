@@ -41,7 +41,23 @@ backtesting:
     request_delay: 0.1                # Politeness delay (seconds) between paginated calls
 
   # ----------------------------------------------------------------------------
-  # 4. Xfinlink Point-in-Time Dataset (XfinlinkConfig)
+  # 4. SEC EDGAR Form 8-K Filings (SecEdgarConfig)
+  # Used by SecEdgarFetcher to collect material-event 8-K filings into Parquet.
+  # Requires SEC_USER_AGENT in .env (e.g. "AGH Analytica name@agh.edu.pl").
+  # ----------------------------------------------------------------------------
+  sec_edgar:
+    # Per-company filings index; {cik} is the 10-digit zero-padded CIK
+    submissions_url: "https://data.sec.gov/submissions/CIK{cik}.json"
+    tickers_url: "https://www.sec.gov/files/company_tickers.json"   # Official ticker -> CIK mapping
+    max_requests_per_second: 10.0     # SEC fair-access limit (max 10 req/s, enforced by validation)
+    request_timeout: 30               # HTTP socket timeout in seconds
+    max_retries: 5                    # Max retries on HTTP 429 / 5xx responses
+    # Form 8-K items to keep: 1.01 Material Agreement, 1.02 Termination of Agreement,
+    # 2.02 Results of Operations, 4.02 Non-Reliance on Financial Statements
+    target_items: ["1.01", "1.02", "2.02", "4.02"]
+
+  # ----------------------------------------------------------------------------
+  # 5. Xfinlink Point-in-Time Dataset (XfinlinkConfig)
   # Used by XfinlinkClient & scripts/dump_xfinlink_data.py for survivorship-free
   # index rosters, SEC as-reported fundamentals, valuation metrics, and prices.
   # Requires XFINLINK_API_KEY in .env.
@@ -74,7 +90,7 @@ backtesting:
     events_page_limit: 1000           # Pagination batch size for index addition/removal events
 
   # ----------------------------------------------------------------------------
-  # 5. Pre-LLM News Filtering (NewsFilteringConfig)
+  # 6. Pre-LLM News Filtering (NewsFilteringConfig)
   # Used by scripts/filter_historical_news.py to strip automated scanner spam,
   # short snippets, and irrelevant tickers before running costly LLM extraction.
   # ----------------------------------------------------------------------------
@@ -85,7 +101,7 @@ backtesting:
     sp500_constituents_file: "constituents_sp500_latest.parquet"
 
   # ----------------------------------------------------------------------------
-  # 6. PyBroker Strategy & Portfolio Execution (PyBrokerStrategyConfig)
+  # 7. PyBroker Strategy & Portfolio Execution (PyBrokerStrategyConfig)
   # Used by BacktestDataLoader and PyBrokerBacktester (analytica_mercator.backtesting.engine).
   # ----------------------------------------------------------------------------
   strategy:
@@ -133,7 +149,7 @@ backtesting:
     default_variant: "dcim_16h"
 
   # ----------------------------------------------------------------------------
-  # 7. Historical Signal Replay (HistoricalReplayConfig)
+  # 8. Historical Signal Replay (HistoricalReplayConfig)
   # Controls batch feature ingestion (without 36h pruning) and chronological
   # day-by-day TickRunner simulation over historical news archives.
   # ----------------------------------------------------------------------------
