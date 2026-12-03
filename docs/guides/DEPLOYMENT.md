@@ -129,7 +129,7 @@ MERCATOR maintains two complementary documentation layers:
 1. **Narrative Guides (`docs/guides/*.md`)** — architecture, equations, stack, deployment, references, and attributions rendered directly on GitHub.
 2. **API Reference (`docs/source/*.rst`)** — auto-generated from Google-style docstrings using **Sphinx** (`autodoc`, `napoleon`, `viewcode`).
 
-### 4.1 Building Sphinx HTML Locally
+### Building Sphinx HTML Locally
 
 ```bash
 uv run sphinx-build -b html -E docs/source docs/build/html
@@ -148,21 +148,6 @@ cd docs && uv run make html
 # Windows
 cd docs && .\make.bat html
 ```
-
-### 4.2 Adding New Modules to Sphinx
-
-Whenever a new subpackage or Python module is added under `src/analytica_mercator/`, add a corresponding `.. automodule::` block to the matching `docs/source/analytica_mercator.<pkg>.rst` file (or regenerate `.rst` stubs via `uv run sphinx-apidoc -o docs/source src/analytica_mercator`) and rebuild with `sphinx-build -b html -E`.
-
-### 4.3 Publishing Documentation (GitHub Pages / Read the Docs)
-
-To deploy the built `docs/build/html/` site automatically on pushes to `main`:
-
-1. **GitHub Pages (recommended via GitHub Actions)**:
-   - Enable GitHub Pages in **Settings → Pages → Source: GitHub Actions**.
-   - Run `uv sync --all-extras` and `uv run sphinx-build -b html -E docs/source docs/build/html`, upload `docs/build/html` via `actions/upload-pages-artifact`, and publish via `actions/deploy-pages`.
-2. **GitHub Wiki**:
-   - Mirror or link curated developer guides from `docs/guides/` in the [Project Wiki](https://github.com/AGHAnalytica/MERCATOR/wiki).
-
 ---
 
 ## 5. CI/CD Workflows (`.github/`)
