@@ -41,7 +41,7 @@ All upper-path models live in `analytica_mercator.core.severity_models` (`SEVERI
 Simple time-decayed credibility-weighted sentiment sum squashed through $\tanh$:
 
 $$
-S_{\text{baseline}} = \operatorname{clip}\left(\tanh\left(\kappa \sum_{i=1}^{N} w_i s_i e^{-\lambda \Delta t_i}\right), -1, 1\right)
+S_{\text{baseline}} = \mathrm{clip}\left(\tanh\left(\kappa \sum_{i=1}^{N} w_i s_i e^{-\lambda \Delta t_i}\right), -1, 1\right)
 $$
 
 Does not penalize single-publisher repetition or reward multi-source confirmation.
@@ -77,7 +77,7 @@ If $I_{\text{total}} = 0$, the model immediately returns $S_{\text{DCIM}} = 0$.
 Let $U_{\text{agree}}$ be the number of unique publishers whose net impact sign matches the aggregate sign:
 
 $$
-U_{\text{agree}} = \sum_{u=1}^{U} \mathbf{1}\left[\operatorname{sign}(I_u) = \operatorname{sign}(I_{\text{total}})\right]
+U_{\text{agree}} = \sum_{u=1}^{U} \mathbf{1}\left[\mathrm{sign}(I_u) = \mathrm{sign}(I_{\text{total}})\right]
 $$
 
 When at least two distinct publishers cover the instrument ($U \ge 2$), the consensus multiplier is:
@@ -103,7 +103,7 @@ $$
 #### Phase 5 — Sensitivity Gain & Hyperbolic Squash
 
 $$
-S_{\text{DCIM}} = \operatorname{clip}\left(\tanh\left(\kappa \cdot C \cdot M_v \cdot I_{\text{total}}\right), -1, 1\right)
+S_{\text{DCIM}} = \mathrm{clip}\left(\tanh\left(\kappa \cdot C \cdot M_v \cdot I_{\text{total}}\right), -1, 1\right)
 $$
 
 ### 3.3 Abnormal Volume / Attention Surge (`abnormal_volume`)
@@ -115,7 +115,7 @@ $$
 $$
 
 $$
-S_{\text{abnvol}} = \operatorname{clip}\left(\operatorname{sign}(\text{net}) \cdot \tanh(\kappa \cdot \text{excess}), -1, 1\right)
+S_{\text{abnvol}} = \mathrm{clip}\left(\mathrm{sign}(\text{net}) \cdot \tanh(\kappa \cdot \text{excess}), -1, 1\right)
 $$
 
 Instruments with coverage at or below the cross-sectional average score `0.0`.
@@ -183,21 +183,21 @@ $$
 
 ### 5.1 Direction & Effective Alignment
 
-- **Direction** is determined strictly by $\operatorname{sign}(S)$ (`UP` if $S > 0$, `DOWN` if $S < 0$, `NEUTRAL` if $S = 0$). **Macro context never flips signal direction.**
+- **Direction** is determined strictly by $\mathrm{sign}(S)$ (`UP` if $S > 0$, `DOWN` if $S < 0$, `NEUTRAL` if $S = 0$). **Macro context never flips signal direction.**
 - **Effective alignment strength**:
 
 $$
 c_{\text{eff}} = r_j \cdot \text{conviction}_j
 $$
 
-- If the macro effect aligns with $\operatorname{sign}(S)$ (`UP` + `tailwind` or `DOWN` + `headwind`), then $c_{\text{agree}} = c_{\text{eff}}$ and $c_{\text{conflict}} = 0$.
-- If the macro effect opposes $\operatorname{sign}(S)$, then $c_{\text{agree}} = 0$ and $c_{\text{conflict}} = c_{\text{eff}}$.
+- If the macro effect aligns with $\mathrm{sign}(S)$ (`UP` + `tailwind` or `DOWN` + `headwind`), then $c_{\text{agree}} = c_{\text{eff}}$ and $c_{\text{conflict}} = 0$.
+- If the macro effect opposes $\mathrm{sign}(S)$, then $c_{\text{agree}} = 0$ and $c_{\text{conflict}} = c_{\text{eff}}$.
 - If `MacroOverlay` is absent, topic-overlap coverage $|T_j \cap T_c| / |T_j|$ serves as fallback.
 
 ### 5.2 Confidence Modulation
 
 $$
-\text{conf} = \operatorname{clip}\left(|S| \cdot \max\left(0, 1 + \alpha_{\text{align}} c_{\text{agree}} - \alpha_{\text{conflict}} c_{\text{conflict}}\right), 0, 1\right)
+\text{conf} = \mathrm{clip}\left(|S| \cdot \max\left(0, 1 + \alpha_{\text{align}} c_{\text{agree}} - \alpha_{\text{conflict}} c_{\text{conflict}}\right), 0, 1\right)
 $$
 
 Production defaults (`configs/hyperparameters.yaml`): $\alpha_{\text{align}} = 0.25$ and $\alpha_{\text{conflict}} = 0.50$.
