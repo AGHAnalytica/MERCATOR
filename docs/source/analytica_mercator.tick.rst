@@ -1,11 +1,11 @@
-nlp\_predictor.tick package
-===========================
+analytica\_mercator.tick package
+================================
 
 Submodules
 ----------
 
-nlp\_predictor.tick.tick\_runner module
----------------------------------------
+analytica\_mercator.tick.tick\_runner module
+--------------------------------------------
 
 .. automodule:: analytica_mercator.tick.tick_runner
    :members:

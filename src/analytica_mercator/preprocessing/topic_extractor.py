@@ -126,12 +126,13 @@ if __name__ == "__main__":
     logger.info("====== TopicExtractor Module Test ======")
     try:
         extractor = TopicExtractor()
-        df_articles = pd.read_csv(config.paths.input.articles)
+        df_articles = pd.read_parquet(config.paths.cache.latest_articles)
 
         topics = extractor.extract_topics(df_articles)
         logger.info("====== Topic Extraction Completed ======")
         logger.info(f"\n{topics.to_string(index=False)}")
 
+        config.paths.output.topics_csv.parent.mkdir(parents=True, exist_ok=True)
         topics.to_csv(config.paths.output.topics_csv, index=False)
         logger.debug(f"Saved topics to {config.paths.output.topics_csv}")
     except Exception as e:

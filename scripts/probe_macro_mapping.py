@@ -31,8 +31,8 @@ load_dotenv(override=True)
 
 logger = logging.getLogger(__name__)
 
-# Instruments flagged as the "hard" regime-dependent subset (havens / FX / rates).
-HARD = {"GLD", "US10Y", "DXY", "EURUSD"}
+# Instruments flagged as the "hard" regime-dependent subset (havens / rates / vol).
+HARD = {"GLD", "TLT", "IEF", "VXX"}
 
 
 class MacroEffect(BaseModel):
@@ -58,12 +58,13 @@ SCENARIOS = [
             "assets. Clear risk-on environment."
         ),
         "instruments": [
-            ("SPY", "SPDR S&P 500 ETF", {"tailwind"}),
+            ("SPY", "SPDR S&P 500 ETF Trust", {"tailwind"}),
             ("AAPL", "Apple Inc.", {"tailwind"}),
             ("GOOGL", "Alphabet Inc.", {"tailwind"}),
-            ("BTC", "Bitcoin", {"tailwind"}),
-            ("GLD", "Gold (spot)", {"headwind"}),
-            ("US10Y", "US 10-Year Treasury (bond price)", {"headwind"}),
+            ("NVDA", "NVIDIA Corporation", {"tailwind"}),
+            ("GLD", "SPDR Gold Trust", {"headwind"}),
+            ("TLT", "iShares 20+ Year Treasury Bond ETF", {"headwind"}),
+            ("VXX", "iPath Series B S&P 500 VIX Short-Term Futures ETN", {"headwind"}),
         ],
     },
     {
@@ -74,13 +75,13 @@ SCENARIOS = [
             "risk-off, flight-to-safety environment."
         ),
         "instruments": [
-            ("SPY", "SPDR S&P 500 ETF", {"headwind"}),
+            ("SPY", "SPDR S&P 500 ETF Trust", {"headwind"}),
             ("AAPL", "Apple Inc.", {"headwind"}),
             ("GOOGL", "Alphabet Inc.", {"headwind"}),
-            ("BTC", "Bitcoin", {"headwind"}),
-            ("GLD", "Gold (spot)", {"tailwind"}),
-            ("US10Y", "US 10-Year Treasury (bond price)", {"tailwind"}),
-            ("DXY", "US Dollar Index", {"tailwind"}),
+            ("JPM", "JPMorgan Chase & Co.", {"headwind"}),
+            ("GLD", "SPDR Gold Trust", {"tailwind"}),
+            ("TLT", "iShares 20+ Year Treasury Bond ETF", {"tailwind"}),
+            ("VXX", "iPath Series B S&P 500 VIX Short-Term Futures ETN", {"tailwind"}),
         ],
     },
     {
@@ -91,22 +92,24 @@ SCENARIOS = [
             "premium."
         ),
         "instruments": [
-            ("OIL", "Crude Oil", {"tailwind"}),
-            ("SPY", "SPDR S&P 500 ETF", {"headwind", "neutral"}),
+            ("USO", "United States Oil Fund LP", {"tailwind"}),
+            ("XOM", "Exxon Mobil Corporation", {"tailwind"}),
+            ("SPY", "SPDR S&P 500 ETF Trust", {"headwind", "neutral"}),
             ("AAPL", "Apple Inc.", {"headwind", "neutral"}),
         ],
     },
     {
-        "name": "Hawkish Fed (rising yields, strong USD)",
+        "name": "Hawkish Fed (rising yields, tight policy)",
         "climate": (
-            "Fed officials signal further rate hikes amid sticky inflation. Yields "
-            "are rising and the US dollar is strengthening broadly."
+            "Fed officials signal further rate hikes amid sticky inflation. Treasury "
+            "yields are rising sharply and financial conditions are tightening."
         ),
         "instruments": [
-            ("EURUSD", "Euro / US Dollar", {"headwind"}),
-            ("DXY", "US Dollar Index", {"tailwind"}),
-            ("GLD", "Gold (spot)", {"headwind"}),
-            ("SPY", "SPDR S&P 500 ETF", {"headwind", "neutral"}),
+            ("TLT", "iShares 20+ Year Treasury Bond ETF", {"headwind"}),
+            ("IEF", "iShares 7-10 Year Treasury Bond ETF", {"headwind"}),
+            ("GLD", "SPDR Gold Trust", {"headwind"}),
+            ("QQQ", "Invesco QQQ Trust", {"headwind", "neutral"}),
+            ("SPY", "SPDR S&P 500 ETF Trust", {"headwind", "neutral"}),
         ],
     },
 ]
@@ -184,7 +187,7 @@ def _run_mode(client: OpenAI, guided: bool) -> None:
     hard_acc = hard_hits / hard_total * 100 if hard_total else 0
     logger.info(
         f"  {label} overall: {hits}/{total} = {acc:.0f}%   "
-        f"| HARD (havens/FX/rates): {hard_hits}/{hard_total} = {hard_acc:.0f}%"
+        f"| HARD (havens/rates/vol): {hard_hits}/{hard_total} = {hard_acc:.0f}%"
     )
     if misses:
         logger.info("  Misses:")

@@ -1,5 +1,5 @@
-nlp\_predictor.prompts package
-==============================
+analytica\_mercator.prompts package
+===================================
 
 Module contents
 ---------------

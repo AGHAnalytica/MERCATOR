@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 from analytica_mercator.config import config
 from analytica_mercator.lower_path import LowerPathAnalyzer
 from analytica_mercator.preprocessing import TopicExtractor
+from analytica_mercator.preprocessing.feature_ingestor import DEFAULT_SOURCE_WEIGHT
 from analytica_mercator.signal import SignalGenerator
 from analytica_mercator.upper_path import UpperPathAnalyzer
 
@@ -28,7 +29,7 @@ def _enrich_topics_for_upper_path(
     topics_df: pd.DataFrame, articles_path: str | None = None
 ) -> pd.DataFrame:
     """Attach source_name and case-insensitive source_weight to extracted topics."""
-    path = articles_path or str(config.paths.input.articles)
+    path = articles_path or str(config.paths.input.articles_large)
     articles_df = pd.read_csv(path)[["doc_hash", "source_name"]]
 
     enriched = topics_df.merge(articles_df, on="doc_hash", how="left")
@@ -38,7 +39,9 @@ def _enrich_topics_for_upper_path(
     normalized_sources = (
         enriched["source_name"].fillna("").astype(str).str.strip().str.lower()
     )
-    enriched["source_weight"] = normalized_sources.map(lower_weights).fillna(1.0)
+    enriched["source_weight"] = normalized_sources.map(lower_weights).fillna(
+        DEFAULT_SOURCE_WEIGHT
+    )
     enriched["date"] = pd.to_datetime(enriched["date"], utc=True)
     return enriched
 
@@ -77,6 +80,7 @@ def main() -> None:
     # Reuse cached topics if present so a re-run isolates downstream changes
     # (e.g. the instrument-mapping prompt) instead of re-extracting from scratch.
     topics_path = config.paths.output.topics_large_csv
+    topics_path.parent.mkdir(parents=True, exist_ok=True)
     if pathlib.Path(topics_path).exists():
         topics = pd.read_csv(topics_path)
         logger.info(f"====== [2/5] reusing {len(topics)} cached topics ======")

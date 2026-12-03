@@ -134,6 +134,21 @@ def test_instruments_config_groups_and_uniqueness():
         )
 
 
+def test_load_instrument_universe_missing_csv_logs_warning_and_falls_back(
+    tmp_path, caplog
+):
+    missing_csv = tmp_path / "missing_instruments.csv"
+    with caplog.at_level("WARNING"):
+        df, valid_set, mapping = load_instrument_universe(
+            instruments_path=missing_csv, group="sample"
+        )
+
+    assert "Instruments CSV not found" in caplog.text
+    assert len(df) == 10
+    assert "AAPL" in valid_set
+    assert mapping["AAPL"] == "Apple Inc."
+
+
 def test_base_analyzer_missing_api_key_raises(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(ValueError, match="OPENAI_API_KEY is not set"):

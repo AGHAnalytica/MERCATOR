@@ -10,7 +10,10 @@ from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 
-from analytica_mercator.preprocessing.feature_ingestor import FeatureIngestor
+from analytica_mercator.preprocessing.feature_ingestor import (
+    DEFAULT_SOURCE_WEIGHT,
+    FeatureIngestor,
+)
 from analytica_mercator.preprocessing.feature_store import FeatureStore
 
 NOW = datetime(2026, 6, 4, 12, 0, 0, tzinfo=UTC)
@@ -140,3 +143,12 @@ def test_empty_or_topicless_inputs_are_noops(tmp_path):
     empty_topics, store2 = _ingestor(tmp_path, extractor=_EmptyExtractor())
     assert empty_topics.ingest(_articles(2), now=NOW) == 0
     assert store2.load().empty
+
+
+def test_unknown_source_uses_conservative_default_weight(tmp_path):
+    ing, store = _ingestor(tmp_path)
+    arts = _articles(1)
+    arts["source_name"] = "Unverified Blog"
+
+    assert ing.ingest(arts, now=NOW) == 1
+    assert store.load().iloc[0]["source_weight"] == DEFAULT_SOURCE_WEIGHT

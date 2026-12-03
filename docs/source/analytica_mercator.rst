@@ -1,5 +1,5 @@
-nlp\_predictor package
-======================
+analytica\_mercator package
+===========================
 
 Subpackages
 -----------
@@ -21,8 +21,8 @@ Subpackages
 Submodules
 ----------
 
-nlp\_predictor.main module
---------------------------
+analytica\_mercator.main module
+-------------------------------
 
 .. automodule:: analytica_mercator.main
    :members:

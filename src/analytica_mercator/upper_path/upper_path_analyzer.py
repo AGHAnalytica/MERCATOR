@@ -119,10 +119,11 @@ class UpperPathAnalyzer(BaseAnalyzer):
             return pd.DataFrame()
 
         logger.info("Generating trends per instrument...")
+        context = self._variant_context(mapped_df)
 
         def _trend_for_instrument(item: tuple[Any, pd.DataFrame]) -> dict[str, Any]:
             instrument, group = item
-            severity = self._calculate_instrument_severity(group)
+            severity = self._calculate_instrument_severity(group, context=context)
             return self._generate_instrument_trend(str(instrument), group, severity)
 
         results = self._parallel_map(
@@ -389,7 +390,11 @@ class UpperPathAnalyzer(BaseAnalyzer):
             self._mapping_failures.append(topic_name or "?")
             return []
 
-    def _calculate_instrument_severity(self, group: pd.DataFrame) -> float:
+    def _calculate_instrument_severity(
+        self,
+        group: pd.DataFrame,
+        context: dict[str, float] | None = None,
+    ) -> float:
         """Compute single-model severity in ``[-1.0, 1.0]`` using
         ``config.hyperparams.models.severity_model``.
         """
@@ -399,9 +404,16 @@ class UpperPathAnalyzer(BaseAnalyzer):
             logger.warning("Missing severity columns; falling back to article count.")
             return float(len(group))
 
-        if config.hyperparams.models.severity_model == "baseline":
-            return self._severity_baseline(group)
-        return self._severity_dcim(group)
+        model_name = str(config.hyperparams.models.severity_model)
+        model_fn = SEVERITY_REGISTRY.get(model_name)
+        if model_fn is None:
+            logger.warning(
+                f"Unknown severity_model '{model_name}'; falling back to 'dcim'."
+            )
+            model_fn = severity_dcim
+        return float(
+            model_fn(group, self._dcim_params_from_config(), self.current_time, context)
+        )
 
     def _severity_baseline(self, group: pd.DataFrame) -> float:
         """Delegate to ``severity_baseline`` with global DCIM config parameters."""

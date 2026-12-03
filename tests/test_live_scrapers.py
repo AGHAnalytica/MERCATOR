@@ -297,9 +297,10 @@ def test_main_entry_point_orchestration(tmp_path, monkeypatch):
         ]
     )
 
+    latest_articles_path = tmp_path / "nested_cache" / "latest_articles.parquet"
     monkeypatch.setattr(main_mod, "run_real_scrapers", lambda: scraped_df)
     monkeypatch.setattr(
-        main_mod.config.paths.input, "articles", tmp_path / "articles.csv"
+        main_mod.config.paths.cache, "latest_articles", latest_articles_path
     )
     monkeypatch.setattr(main_mod, "FeatureStore", lambda: MagicMock())
     monkeypatch.setattr(
@@ -323,6 +324,9 @@ def test_main_entry_point_orchestration(tmp_path, monkeypatch):
     monkeypatch.setattr(main_mod, "TickRunner", lambda **kw: mock_runner)
 
     main_mod.main()
-    assert (tmp_path / "articles.csv").exists()
+    assert latest_articles_path.exists()
+    cached_df = pd.read_parquet(latest_articles_path)
+    assert len(cached_df) == 1
+    assert cached_df.iloc[0]["source_name"] == "Reuters"
     mock_ingestor.ingest.assert_called_once()
     mock_runner.run.assert_called_once()
