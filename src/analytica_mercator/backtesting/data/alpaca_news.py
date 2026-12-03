@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 load_dotenv(override=True)
 
-DEFAULT_OUTPUT_DIR = str(config.paths.historical.partitioned_dir)
+DEFAULT_OUTPUT_DIR = str(config.paths.historical.raw_news_dir("alpaca"))
 
 
 def _flush_batch_to_parquet(records: list[dict], output_dir: str) -> None:
@@ -40,7 +40,17 @@ def _flush_batch_to_parquet(records: list[dict], output_dir: str) -> None:
         return
 
     df = pd.DataFrame(records)
-    expected_cols = ["doc_hash", "source", "url", "date", "title", "content"]
+    expected_cols = [
+        "doc_hash",
+        "provider",
+        "source",
+        "url",
+        "date",
+        "title",
+        "content",
+    ]
+    if "provider" not in df.columns:
+        df["provider"] = "alpaca"
     df = df[expected_cols]
 
     df["date"] = pd.to_datetime(df["date"], utc=True)
@@ -212,6 +222,7 @@ class AlpacaNewsFetcher:
                     source_val = "Benzinga"
                 record = {
                     "doc_hash": doc_hash,
+                    "provider": "alpaca",
                     "source": source_val or "alpaca",
                     "url": article_url,
                     "date": item.get("created_at"),

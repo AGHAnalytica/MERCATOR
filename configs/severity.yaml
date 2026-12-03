@@ -6,7 +6,7 @@
 #
 # Every tick in TickRunner evaluates ALL variants listed under `severity.variants`
 # simultaneously over the cached FeatureStore window (zero extra LLM calls) and logs
-# them to `data/signal_log/signals_log.parquet`.
+# them to `data/live/signals_log.parquet`.
 #
 # How to add a new variant:
 #   Add a new key (e.g. `dcim_48h_macro:`) under `variants:` with:

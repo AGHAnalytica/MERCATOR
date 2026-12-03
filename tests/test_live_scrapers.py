@@ -300,7 +300,7 @@ def test_main_entry_point_orchestration(tmp_path, monkeypatch):
     latest_articles_path = tmp_path / "nested_cache" / "latest_articles.parquet"
     monkeypatch.setattr(main_mod, "run_real_scrapers", lambda: scraped_df)
     monkeypatch.setattr(
-        main_mod.config.paths.cache, "latest_articles", latest_articles_path
+        main_mod.config.paths.live, "latest_articles", latest_articles_path
     )
     monkeypatch.setattr(main_mod, "FeatureStore", lambda: MagicMock())
     monkeypatch.setattr(

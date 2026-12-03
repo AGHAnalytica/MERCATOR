@@ -50,7 +50,7 @@ def build_universe_instruments_csv(
     Returns:
         Path to the written instruments CSV file.
     """
-    dest = Path(output_csv_path or config.paths.input.instruments_large)
+    dest = Path(output_csv_path or config.paths.historical.universe_instruments)
     xfl_dir = Path(xfinlink_dir or config.paths.historical.xfinlink)
     target_indices = list(indices or config.backtesting.xfinlink.indices)
 

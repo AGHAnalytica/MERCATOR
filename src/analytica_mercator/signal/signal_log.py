@@ -49,7 +49,7 @@ class SignalLog:
         "rationale",
     ]
 
-    def __init__(self, path: str = str(config.paths.logs.signal_log)) -> None:
+    def __init__(self, path: str = str(config.paths.live.signal_log)) -> None:
         """Initialize the signal log backed by the Parquet file at ``path``."""
         self.path = path
 

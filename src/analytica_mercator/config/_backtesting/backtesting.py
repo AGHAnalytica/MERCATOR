@@ -1,19 +1,6 @@
-"""Backtesting configuration schemas for date ranges and historical market data."""
+"""Backtesting configuration schemas for date ranges, fetchers, and PyBroker."""
 
-from pathlib import Path
-from typing import Any
-
-from pydantic import BaseModel, field_validator
-
-REPO_ROOT = Path(__file__).resolve().parents[4]
-
-
-def _resolve_repo_path(v: Any) -> Path:
-    """Resolve relative paths against ``REPO_ROOT`` into absolute ``Path`` objects."""
-    p = Path(v)
-    if not p.is_absolute():
-        return (REPO_ROOT / p).resolve()
-    return p.resolve()
+from pydantic import BaseModel
 
 
 class TimeframeConfig(BaseModel):
@@ -26,16 +13,9 @@ class TimeframeConfig(BaseModel):
 
 
 class BacktestingDataConfig(BaseModel):
-    """Storage location and pacing settings for historical price downloads."""
+    """Pacing settings for historical market price downloads."""
 
-    market_prices_dir: Path = Path("data/historical/market_prices")
     price_fetch_delay: float = 0.2
-
-    @field_validator("market_prices_dir", mode="before")
-    @classmethod
-    def resolve_path(cls, v: Any) -> Path:
-        """Resolve ``market_prices_dir`` relative to the repository root."""
-        return _resolve_repo_path(v)
 
 
 class AlpacaConfig(BaseModel):

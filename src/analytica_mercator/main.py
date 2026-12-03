@@ -40,7 +40,7 @@ def main() -> None:
     else:
         articles_df = normalize_source_column(articles_df)
         logger.info(f"Scraped {len(articles_df)} article(s).")
-        latest_path = config.paths.cache.latest_articles
+        latest_path = config.paths.live.latest_articles
         latest_path.parent.mkdir(parents=True, exist_ok=True)
         articles_df.to_parquet(latest_path, index=False, engine="pyarrow")
 

@@ -15,14 +15,12 @@ backtesting:
     end_date: "2025-12-31"            # Latest historical date (YYYY-MM-DD, inclusive)
 
   # ----------------------------------------------------------------------------
-  # 2. Historical Market Data Cache (BacktestingDataConfig)
+  # 2. Historical Market Data Fetcher Settings (BacktestingDataConfig)
   # Settings for YahooPriceFetcher (fallback daily OHLCV cache for ETFs/indices).
-  # Note: Macro & sector proxy ETFs are configured in `configs/instruments.yaml`
-  # under the `"macro_etf"` group (`config.instruments.get_tickers("macro_etf")`).
+  # Note: Cache directory lives in `configs/paths.yaml` (`paths.historical.market_prices`).
+  # Macro & sector proxy ETFs live in `configs/instruments.yaml` (`"macro_etf"` group).
   # ----------------------------------------------------------------------------
   data:
-    # Directory where YahooPriceFetcher stores <TICKER>_daily.parquet files
-    market_prices_dir: "data/historical/market_prices"
     # Politeness delay (in seconds) between consecutive Yahoo Finance API requests (>= 0.0)
     price_fetch_delay: 0.2
 
@@ -81,7 +79,7 @@ backtesting:
   filtering:
     min_article_length: 200           # Minimum character length of cleaned article body
     macro_lead_chars: 600             # Number of leading characters scanned for macro keywords (Fed, CPI, etc.)
-    # Filename inside data/historical/xfinlink/ used to load target universe tickers
+    # Filename inside data/historical/market/xfinlink/ used to load target universe tickers
     sp500_constituents_file: "constituents_sp500_latest.parquet"
 
   # ----------------------------------------------------------------------------
