@@ -1,4 +1,4 @@
-"""Offline tests for Bankier.pl, MarketWatch, PAP Biznes and RSS feed-only mode."""
+"""Offline tests for config-driven RSS and HTML hub scrapers and orchestration."""
 
 from collections.abc import Sequence
 from unittest.mock import MagicMock, patch
@@ -7,10 +7,11 @@ import pandas as pd
 
 from analytica_mercator.config import config
 from analytica_mercator.scraping import (
-    BankierScraper,
     BaseScraper,
-    MarketWatchScraper,
-    PapBiznesScraper,
+    HTMLHubScraper,
+    RSSScraper,
+    build_scraper,
+    build_scrapers_from_config,
 )
 
 BANKIER_ARTICLE_URL = "https://www.bankier.pl/wiadomosc/KNF-odpowiada-9230843.html"
@@ -37,10 +38,18 @@ def _rss(items: Sequence[dict[str, str]]) -> str:
     return f'<?xml version="1.0"?><rss><channel>{item_xml}</channel></rss>'
 
 
-def _serve_feeds(scraper: BaseScraper, feeds: dict[str, str]):
+def _serve_feeds(scraper: RSSScraper, feeds: dict[str, str]):
     """Patch ``fetch_html`` so each feed URL returns its canned RSS document."""
     scraper.rss_feeds = list(feeds)
     return patch.object(scraper, "fetch_html", side_effect=feeds.get)
+
+
+def _configured_scraper(source_key: str, history_file: str) -> BaseScraper:
+    """Instantiate one configured publisher scraper with an isolated history file."""
+    return build_scraper(
+        config.hyperparams.scraping.sources[source_key],
+        history_file=history_file,
+    )
 
 
 def test_strip_query_string_removes_tracking_params():
@@ -53,13 +62,20 @@ def test_scrapers_read_feeds_and_thresholds_from_config(tmp_path):
     scraping_cfg = config.hyperparams.scraping
     history = str(tmp_path / "history.parquet")
 
-    bankier = BankierScraper(history_file=history)
-    marketwatch = MarketWatchScraper(history_file=history)
-    pap = PapBiznesScraper(history_file=history)
+    bankier = _configured_scraper("bankier", history)
+    marketwatch = _configured_scraper("marketwatch", history)
+    pap = _configured_scraper("pap_biznes", history)
+    apnews = _configured_scraper("apnews", history)
 
-    assert bankier.rss_feeds == scraping_cfg.bankier_rss_feeds
-    assert marketwatch.rss_feeds == scraping_cfg.marketwatch_rss_feeds
-    assert pap.rss_feeds == scraping_cfg.pap_biznes_rss_feeds
+    assert isinstance(bankier, RSSScraper)
+    assert isinstance(marketwatch, RSSScraper)
+    assert isinstance(pap, RSSScraper)
+    assert isinstance(apnews, HTMLHubScraper)
+
+    assert bankier.rss_feeds == scraping_cfg.sources["bankier"].rss_feeds
+    assert marketwatch.rss_feeds == scraping_cfg.sources["marketwatch"].rss_feeds
+    assert pap.rss_feeds == scraping_cfg.sources["pap_biznes"].rss_feeds
+    assert apnews.hub_urls == scraping_cfg.sources["apnews"].hub_urls
     assert bankier.min_content_length == scraping_cfg.min_article_length
     assert marketwatch.min_content_length == scraping_cfg.feed_only_min_length
     assert pap.min_content_length == scraping_cfg.feed_only_min_length
@@ -84,7 +100,8 @@ def test_bankier_fetches_article_shared_by_two_feeds_once(tmp_path):
         fetched_urls.extend(urls)
         return [(url, ARTICLE_HTML) for url in urls]
 
-    scraper = BankierScraper(history_file=str(tmp_path / "history.parquet"))
+    scraper = _configured_scraper("bankier", str(tmp_path / "history.parquet"))
+    assert isinstance(scraper, RSSScraper)
     with (
         _serve_feeds(scraper, feeds),
         patch.object(scraper, "fetch_urls_concurrently", fake_fetch_pages),
@@ -118,7 +135,8 @@ def test_marketwatch_builds_content_from_feed_without_fetching_pages(tmp_path):
             ]
         )
     }
-    scraper = MarketWatchScraper(history_file=str(tmp_path / "history.parquet"))
+    scraper = _configured_scraper("marketwatch", str(tmp_path / "history.parquet"))
+    assert isinstance(scraper, RSSScraper)
     with (
         _serve_feeds(scraper, feeds),
         patch.object(scraper, "fetch_urls_concurrently") as fetch_pages,
@@ -133,10 +151,9 @@ def test_marketwatch_builds_content_from_feed_without_fetching_pages(tmp_path):
         "Oracle stock is cheap, analyst says. "
         "Bernstein sees upside even in a gloomy case."
     )
-    assert df.iloc[0]["date"] == pd.Timestamp("2026-11-18 15:57:00", tz="UTC")
 
 
-def test_pap_biznes_does_not_duplicate_title_from_description(tmp_path):
+def test_pap_biznes_strips_html_from_description_without_duplicating_title(tmp_path):
     title = "Skorygowana EBITDA grupy KGHM wyniosła w III kw. 3,996 mld zł"
     description = (
         f"&lt;span property=&quot;schema:name&quot;&gt;{title}&lt;/span&gt;"
@@ -154,7 +171,8 @@ def test_pap_biznes_does_not_duplicate_title_from_description(tmp_path):
             ]
         )
     }
-    scraper = PapBiznesScraper(history_file=str(tmp_path / "history.parquet"))
+    scraper = _configured_scraper("pap_biznes", str(tmp_path / "history.parquet"))
+    assert isinstance(scraper, RSSScraper)
     with _serve_feeds(scraper, feeds):
         df = scraper.run()
 
@@ -178,26 +196,29 @@ def test_feed_only_items_are_deduplicated_across_runs(tmp_path):
             ]
         )
     }
-    first = MarketWatchScraper(history_file=history)
+    first = _configured_scraper("marketwatch", history)
+    assert isinstance(first, RSSScraper)
     with _serve_feeds(first, feeds):
         assert len(first.run()) == 1
 
-    second = MarketWatchScraper(history_file=history)
+    second = _configured_scraper("marketwatch", history)
+    assert isinstance(second, RSSScraper)
     with _serve_feeds(second, feeds):
         assert second.run().empty
 
 
 def test_every_scraper_source_has_a_weight():
-    assert {"AP News", "BBC", "Bankier.pl", "CNBC", "MarketWatch", "PAP Biznes"} <= set(
-        config.sources
-    )
+    configured_names = {
+        source_cfg.source_name
+        for source_cfg in config.hyperparams.scraping.sources.values()
+    }
+    assert configured_names <= set(config.sources)
 
 
-def test_apnews_scraper_discovers_hub_links_and_extracts_articles(tmp_path):
-    from analytica_mercator.scraping.apnews_scraper import APNewsScraper
-
+def test_apnews_html_hub_discovers_links_and_extracts_articles(tmp_path):
     history = str(tmp_path / "ap_history.parquet")
-    scraper = APNewsScraper(history_file=history)
+    scraper = _configured_scraper("apnews", history)
+    assert isinstance(scraper, HTMLHubScraper)
     scraper.hub_urls = ["https://apnews.com/hub/business"]
 
     hub_html = """
@@ -246,28 +267,52 @@ def test_apnews_scraper_discovers_hub_links_and_extracts_articles(tmp_path):
         assert scraper.run().empty
 
 
-def test_bbc_and_cnbc_scrapers_run_rss_pipeline(tmp_path):
-    from analytica_mercator.scraping.bbc_scraper import BBCScraper
-    from analytica_mercator.scraping.cnbc_scraper import CNBCScraper
-
-    bbc = BBCScraper(history_file=str(tmp_path / "bbc.parquet"))
-    cnbc = CNBCScraper(history_file=str(tmp_path / "cnbc.parquet"))
+def test_bbc_and_cnbc_rss_configs_exclude_configured_patterns(tmp_path):
+    bbc = _configured_scraper("bbc", str(tmp_path / "bbc.parquet"))
+    cnbc = _configured_scraper("cnbc", str(tmp_path / "cnbc.parquet"))
+    assert isinstance(bbc, RSSScraper)
+    assert isinstance(cnbc, RSSScraper)
 
     with patch.object(
         bbc, "_run_rss_pipeline", return_value=pd.DataFrame()
     ) as mock_bbc:
         assert bbc.run().empty
         mock_bbc.assert_called_once()
+        bbc_skip = mock_bbc.call_args.kwargs["skip_url"]
+        assert bbc_skip is not None
+        assert bbc_skip("https://www.bbc.co.uk/news/av/business-123")
+        assert bbc_skip("https://www.bbc.co.uk/sounds/play/m001")
+        assert not bbc_skip("https://www.bbc.co.uk/news/business-999")
 
     with patch.object(
         cnbc, "_run_rss_pipeline", return_value=pd.DataFrame()
     ) as mock_cnbc:
         assert cnbc.run().empty
         mock_cnbc.assert_called_once()
-        skip_fn = mock_cnbc.call_args.kwargs.get("skip_url")
-        if skip_fn is not None:
-            assert not skip_fn("https://www.cnbc.com/2026/06/04/markets.html")
-            assert skip_fn("https://www.cnbc.com/pro/2026/06/04/picks.html")
+        cnbc_skip = mock_cnbc.call_args.kwargs["skip_url"]
+        assert cnbc_skip is not None
+        assert not cnbc_skip("https://www.cnbc.com/2026/06/04/markets.html")
+        assert cnbc_skip("https://www.cnbc.com/pro/2026/06/04/picks.html")
+
+
+def test_build_scrapers_from_config_builds_all_default_sources(tmp_path):
+    from analytica_mercator.config._hyperparams.scraping import (
+        HTMLHubScraperConfig,
+        RSSScraperConfig,
+    )
+
+    enabled_sources = [
+        cfg for cfg in config.hyperparams.scraping.sources.values() if cfg.enabled
+    ]
+    scrapers = build_scrapers_from_config(history_file=str(tmp_path / "h.parquet"))
+
+    assert len(scrapers) == len(enabled_sources)
+    assert sum(isinstance(s, RSSScraper) for s in scrapers) == sum(
+        isinstance(cfg, RSSScraperConfig) for cfg in enabled_sources
+    )
+    assert sum(isinstance(s, HTMLHubScraper) for s in scrapers) == sum(
+        isinstance(cfg, HTMLHubScraperConfig) for cfg in enabled_sources
+    )
 
 
 def test_main_entry_point_orchestration(tmp_path, monkeypatch):

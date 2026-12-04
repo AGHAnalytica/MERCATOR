@@ -14,13 +14,13 @@ Credibility weights `w ∈ [0, 1]` in [`configs/sources.yaml`](../../configs/sou
 | **Reuters** | `0.95` | Planned (GDELT / sitemap) | Historical / wire | Global wire agency |
 | **Wall Street Journal** | `0.90` | — | Weight table | Tier-1 US financial press |
 | **Financial Times** | `0.90` | — | Weight table | Tier-1 global financial press |
-| **AP News** | `0.90` | `APNewsScraper` | HTML Hub + Full Article | Business & Climate hubs; `robots.txt` enforced |
-| **BBC** | `0.85` | `BBCScraper` | RSS + Full Article | Business & Science/Environment; excludes `/av/` & `/sounds` |
-| **PAP Biznes** | `0.85` | `PapBiznesScraper` | RSS Feed-Only | Polish GPW wire; feed-only due to bot protection |
-| **CNBC** | `0.80` | `CNBCScraper` | RSS + Full Article | Top & Finance feeds; skips paywalled `/pro/` links |
+| **AP News** | `0.90` | `HTMLHubScraper` (`apnews`) | HTML Hub + Full Article | Business & Climate hubs; `robots.txt` enforced |
+| **BBC** | `0.85` | `RSSScraper` (`bbc`) | RSS + Full Article | Business & Science/Environment; excludes `/av/` & `/sounds` |
+| **PAP Biznes** | `0.85` | `RSSScraper` (`pap_biznes`) | RSS Feed-Only | Polish GPW wire; feed-only due to bot protection |
+| **CNBC** | `0.80` | `RSSScraper` (`cnbc`) | RSS + Full Article | Top & Finance feeds; skips paywalled `/pro/` links |
 | **Benzinga** | `0.75` | Historical (`AlpacaNewsFetcher`) | REST API | Primary publisher in Alpaca Historical News |
-| **Bankier.pl** | `0.70` | `BankierScraper` | RSS + Full Article | Polish news & GPW feeds; query-string canonicalization |
-| **MarketWatch** | `0.70` | `MarketWatchScraper` | RSS Feed-Only | Dow Jones Top Stories / MarketPulse / Realtime Headlines |
+| **Bankier.pl** | `0.70` | `RSSScraper` (`bankier`) | RSS + Full Article | Polish news & GPW feeds; query-string canonicalization |
+| **MarketWatch** | `0.70` | `RSSScraper` (`marketwatch`) | RSS Feed-Only | Dow Jones Top Stories / MarketPulse / Realtime Headlines |
 | **Yahoo Finance** | `0.60` | — | Weight table | Retail financial news aggregator |
 | **Seeking Alpha** | `0.40` | — | Weight table | Opinion / retail commentary |
 | **Motley Fool** | `0.30` | — | Weight table | Retail investment commentary |

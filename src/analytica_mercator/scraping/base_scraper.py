@@ -411,6 +411,7 @@ class BaseScraper(ABC):
         canonicalize_url: Callable[[str], str] | None = None,
         max_concurrent: int | None = None,
         fetch_full_article: bool = True,
+        persist_history: bool = True,
     ) -> pd.DataFrame:
         """Fetch RSS feeds, filter unseen article links, and scrape full HTML
         concurrently.
@@ -425,6 +426,8 @@ class BaseScraper(ABC):
             fetch_full_article: If ``False``, skip downloading article pages and
                 build content from the RSS title and ``description`` only (for
                 publishers whose article pages are bot-protected).
+            persist_history: If ``True``, flush deduplication history to disk at
+                the end of the pipeline.
 
         Returns:
             DataFrame of newly scraped articles with :attr:`ARTICLE_COLUMNS`.
@@ -522,7 +525,8 @@ class BaseScraper(ABC):
                 if processed:
                     articles_data.append(processed)
 
-        self.save_history()
+        if persist_history:
+            self.save_history()
         logger.info(
             f"{self.__class__.__name__} finished. "
             f"Fetched {len(articles_data)} new articles."

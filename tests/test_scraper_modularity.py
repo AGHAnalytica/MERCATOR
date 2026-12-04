@@ -4,9 +4,25 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pandas as pd
+import pytest
 import requests
+from pydantic import ValidationError
 
-from analytica_mercator.scraping import BaseScraper, run_real_scrapers
+from analytica_mercator.config._hyperparams.scraping import (
+    CustomScraperConfig,
+    HTMLHubScraperConfig,
+    RSSScraperConfig,
+    ScrapingHyperparams,
+)
+from analytica_mercator.scraping import (
+    BaseScraper,
+    HTMLHubScraper,
+    RSSScraper,
+    build_scraper,
+    build_scrapers_from_config,
+    register_scraper,
+    run_real_scrapers,
+)
 
 ROBOTS_TXT = "User-agent: *\nDisallow: /private/\nCrawl-delay: 3\n"
 
@@ -312,3 +328,382 @@ async def test_fetch_urls_concurrently_honors_robots_and_crawl_delay(tmp_path):
     assert _FakeAiohttpSession.requested == urls[1:]
     assert mock_async_sleep.await_count == 2
     mock_async_sleep.assert_awaited_with(3.0)
+
+
+def test_rss_scraper_applies_exclude_url_patterns_from_config(tmp_path):
+    cfg = RSSScraperConfig(
+        source_name="ExampleWire",
+        rss_feeds=["https://wire.test/rss.xml"],
+        exclude_url_patterns=["/video/", "/sponsored/"],
+        fetch_full_article=False,
+        min_content_length=20,
+    )
+    rss_xml = (
+        '<?xml version="1.0"?><rss><channel>'
+        "<item><title>Skip video</title>"
+        "<link>https://wire.test/video/clip-1</link>"
+        "<pubDate>Wed, 18 Nov 2026 12:00:00 GMT</pubDate>"
+        "<description>Video clip summary long enough to pass.</description></item>"
+        "<item><title>Skip ad</title>"
+        "<link>https://wire.test/sponsored/deal-2</link>"
+        "<pubDate>Wed, 18 Nov 2026 12:05:00 GMT</pubDate>"
+        "<description>Sponsored summary long enough to pass.</description></item>"
+        "<item><title>Keep markets</title>"
+        "<link>https://wire.test/markets/rates-3</link>"
+        "<pubDate>Wed, 18 Nov 2026 12:10:00 GMT</pubDate>"
+        "<description>Central bank signals steady rates in Q4.</description></item>"
+        "</channel></rss>"
+    )
+    scraper = RSSScraper.from_config(cfg, history_file=str(tmp_path / "h.parquet"))
+    with patch.object(scraper, "fetch_html", return_value=rss_xml):
+        df = scraper.run()
+
+    assert len(df) == 1
+    assert df.iloc[0]["source"] == "ExampleWire"
+    assert df.iloc[0]["url"] == "https://wire.test/markets/rates-3"
+
+
+def test_html_hub_scraper_filters_excluded_and_strips_query_strings(tmp_path):
+    cfg = HTMLHubScraperConfig(
+        source_name="GlobalHub",
+        base_url="https://hub.test",
+        hub_urls=["https://hub.test/markets"],
+        article_url_pattern="/story/",
+        exclude_url_patterns=["/story/live-blog"],
+        strip_query_string=True,
+        min_content_length=20,
+    )
+    hub_html = """
+    <html><body>
+        <a href="/story/oil-surge-1?utm_source=home">Oil surge</a>
+        <a href="/story/oil-surge-1?utm_source=sidebar">Duplicate oil surge</a>
+        <a href="/story/live-blog-2">Excluded live blog</a>
+        <a href="/markets/overview">Not an article</a>
+    </body></html>
+    """
+    article_html = (
+        "<html><head>"
+        '<meta property="og:title" content="Crude oil rallies 4%"/>'
+        '<meta property="article:published_time" content="2026-06-04T15:00:00Z"/>'
+        "</head><body><article><p>"
+        "Brent crude rose sharply after supply disruptions in key shipping lanes."
+        "</p></article></body></html>"
+    )
+    fetched: list[str] = []
+
+    async def fake_fetch(urls, max_concurrent=None):
+        fetched.extend(urls)
+        return [(url, article_html) for url in urls]
+
+    scraper = HTMLHubScraper.from_config(cfg, history_file=str(tmp_path / "h.parquet"))
+    with (
+        patch.object(scraper, "fetch_html", return_value=hub_html),
+        patch.object(scraper, "fetch_urls_concurrently", fake_fetch),
+    ):
+        df = scraper.run()
+
+    assert fetched == ["https://hub.test/story/oil-surge-1"]
+    assert len(df) == 1
+    assert df.iloc[0]["source"] == "GlobalHub"
+    assert df.iloc[0]["title"] == "Crude oil rallies 4%"
+
+
+def test_custom_scraper_registry_dispatch_and_validation(tmp_path):
+    class _FakeAPIScraper(BaseScraper):
+        def __init__(
+            self,
+            history_file: str | None = None,
+            min_content_length: int = 20,
+            fetch_delay: float | None = None,
+            ticker_filter: str = "ALL",
+        ) -> None:
+            super().__init__(
+                history_file=history_file,
+                min_content_length=min_content_length,
+                fetch_delay=fetch_delay,
+            )
+            self.ticker_filter = ticker_filter
+
+        def run(self) -> pd.DataFrame:
+            return pd.DataFrame(columns=self.ARTICLE_COLUMNS)
+
+    cfg = CustomScraperConfig(
+        type="api",
+        source_name="Tiingo",
+        scraper_class="tiingo_api",
+        min_content_length=30,
+        fetch_delay=0.2,
+        options={"ticker_filter": "SPY"},
+    )
+    scraper = build_scraper(
+        cfg,
+        history_file=str(tmp_path / "h.parquet"),
+        custom_registry={"tiingo_api": _FakeAPIScraper},
+    )
+    assert isinstance(scraper, _FakeAPIScraper)
+    assert scraper.min_content_length == 30
+    assert scraper.fetch_delay == 0.2
+    assert scraper.ticker_filter == "SPY"
+
+    with pytest.raises(KeyError, match="missing_api"):
+        build_scraper(
+            CustomScraperConfig(
+                type="custom",
+                source_name="Missing",
+                scraper_class="missing_api",
+            ),
+            custom_registry={},
+        )
+
+    with pytest.raises(TypeError, match="BaseScraper subclass"):
+        register_scraper("not_a_scraper", object)  # type: ignore[arg-type]
+
+
+def test_build_scrapers_from_config_skips_disabled_sources(tmp_path):
+    sources = {
+        "enabled_rss": RSSScraperConfig(
+            enabled=True,
+            source_name="EnabledRSS",
+            rss_feeds=["https://enabled.test/rss"],
+        ),
+        "disabled_rss": RSSScraperConfig(
+            enabled=False,
+            source_name="DisabledRSS",
+            rss_feeds=["https://disabled.test/rss"],
+        ),
+        "enabled_hub": HTMLHubScraperConfig(
+            enabled=True,
+            source_name="EnabledHub",
+            base_url="https://hub.test",
+            hub_urls=["https://hub.test/business"],
+        ),
+    }
+
+    built = build_scrapers_from_config(
+        sources=sources, history_file=str(tmp_path / "h.parquet")
+    )
+
+    assert len(built) == 2
+    assert isinstance(built[0], RSSScraper)
+    assert built[0].source_name == "EnabledRSS"
+    assert isinstance(built[1], HTMLHubScraper)
+    assert built[1].source_name == "EnabledHub"
+
+
+def test_run_real_scrapers_config_driven_shares_dedup_and_single_flush(tmp_path):
+    history_path = str(tmp_path / "shared_history.parquet")
+    sources = {
+        "feed_one": RSSScraperConfig(
+            source_name="FeedOne",
+            rss_feeds=["https://feed1.test/rss"],
+            fetch_full_article=False,
+            min_content_length=20,
+        ),
+        "feed_two": RSSScraperConfig(
+            source_name="FeedTwo",
+            rss_feeds=["https://feed2.test/rss"],
+            fetch_full_article=False,
+            min_content_length=20,
+        ),
+    }
+    shared_text = "Federal Reserve keeps benchmark interest rate unchanged."
+    canned = {
+        "https://feed1.test/rss": (
+            '<?xml version="1.0"?><rss><channel>'
+            "<item><title>Fed decision</title>"
+            "<link>https://news.test/fed-1</link>"
+            "<pubDate>Wed, 18 Nov 2026 12:00:00 GMT</pubDate>"
+            f"<description>{shared_text}</description></item>"
+            "</channel></rss>"
+        ),
+        "https://feed2.test/rss": (
+            '<?xml version="1.0"?><rss><channel>'
+            "<item><title>Fed decision</title>"
+            "<link>https://news.test/fed-1-mirror</link>"
+            "<pubDate>Wed, 18 Nov 2026 12:01:00 GMT</pubDate>"
+            f"<description>{shared_text}</description></item>"
+            "<item><title>ECB update</title>"
+            "<link>https://news.test/ecb-2</link>"
+            "<pubDate>Wed, 18 Nov 2026 12:02:00 GMT</pubDate>"
+            "<description>European Central Bank signals stable policy outlook."
+            "</description></item>"
+            "</channel></rss>"
+        ),
+    }
+
+    flush_count = 0
+    original_save = BaseScraper.save_history
+
+    def counting_save(self: BaseScraper) -> None:
+        nonlocal flush_count
+        flush_count += 1
+        original_save(self)
+
+    with (
+        patch.object(BaseScraper, "fetch_html", side_effect=canned.get),
+        patch.object(BaseScraper, "save_history", counting_save),
+    ):
+        df = run_real_scrapers(sources=sources, history_file=history_path)
+
+    # Identical content in feed_two is deduplicated in-tick; only 1 Parquet flush occurs
+    assert flush_count == 1
+    assert len(df) == 2
+    assert set(df["url"]) == {"https://news.test/fed-1", "https://news.test/ecb-2"}
+    persisted = pd.read_parquet(history_path)
+    assert set(persisted["url"]) == {
+        "https://news.test/fed-1",
+        "https://news.test/ecb-2",
+    }
+
+
+def test_scraping_hyperparams_rejects_invalid_source_configs():
+    with pytest.raises(ValidationError):
+        ScrapingHyperparams.model_validate(
+            {
+                "sources": {
+                    "bad": {
+                        "type": "unsupported_engine",
+                        "source_name": "Bad",
+                    }
+                }
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        ScrapingHyperparams.model_validate(
+            {
+                "sources": {
+                    "empty_rss": {
+                        "type": "rss",
+                        "source_name": "Empty",
+                        "rss_feeds": [],
+                    }
+                }
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        ScrapingHyperparams.model_validate(
+            {
+                "sources": {
+                    "extra_field": {
+                        "type": "rss",
+                        "source_name": "Extra",
+                        "rss_feeds": ["https://example.test/rss"],
+                        "unknown_option": True,
+                    }
+                }
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        RSSScraperConfig(
+            source_name="BlankPattern",
+            rss_feeds=["https://example.test/rss"],
+            exclude_url_patterns=[""],
+        )
+
+    with pytest.raises(ValidationError):
+        RSSScraperConfig(
+            source_name="   ",
+            rss_feeds=["https://example.test/rss"],
+        )
+
+    with pytest.raises(ValidationError):
+        RSSScraperConfig(
+            source_name="BadURL",
+            rss_feeds=["ftp://example.test/rss"],
+        )
+
+    with pytest.raises(TypeError, match="concrete BaseScraper"):
+        register_scraper("abstract_base", BaseScraper)
+
+    with pytest.raises(TypeError, match="concrete BaseScraper"):
+        build_scraper(
+            CustomScraperConfig(
+                type="custom",
+                source_name="Abstract",
+                scraper_class="analytica_mercator.scraping.base_scraper:BaseScraper",
+            ),
+            custom_registry={},
+        )
+
+
+def test_custom_scraper_resolves_dotted_import_path_and_blocks_external_modules(
+    tmp_path,
+):
+    cfg = CustomScraperConfig(
+        type="api",
+        source_name="DynamicRSS",
+        scraper_class="analytica_mercator.scraping.rss_scraper:RSSScraper",
+        max_concurrent=3,
+        options={
+            "source_name": "DynamicRSS",
+            "rss_feeds": ["https://dynamic.test/rss"],
+        },
+    )
+    scraper = build_scraper(
+        cfg,
+        history_file=str(tmp_path / "h.parquet"),
+        custom_registry={},
+    )
+    assert isinstance(scraper, RSSScraper)
+    assert scraper.source_name == "DynamicRSS"
+    assert scraper.max_concurrent == 3
+
+    with pytest.raises(ValueError, match="analytica_mercator"):
+        build_scraper(
+            CustomScraperConfig(
+                type="custom",
+                source_name="Unsafe",
+                scraper_class="os:system",
+            ),
+            custom_registry={},
+        )
+
+    with pytest.raises(TypeError, match="BaseScraper subclass"):
+        build_scraper(
+            CustomScraperConfig(
+                type="custom",
+                source_name="NotAScraper",
+                scraper_class="analytica_mercator.scraping.scrape_runner:run_real_scrapers",
+            ),
+            custom_registry={},
+        )
+
+
+def test_html_hub_scraper_supports_meta_name_and_time_datetime_fallback(tmp_path):
+    cfg = HTMLHubScraperConfig(
+        source_name="AltHub",
+        base_url="https://althub.test",
+        hub_urls=["https://althub.test/news"],
+        article_url_pattern="/post/",
+        title_meta_property="headline",
+        date_meta_property="publish-date",
+        min_content_length=20,
+        max_concurrent=4,
+    )
+    hub_html = '<html><body><a href="/post/cpi-report">CPI</a></body></html>'
+    article_html = (
+        "<html><head>"
+        '<meta name="headline" content="CPI cools below forecast"/>'
+        "</head><body>"
+        '<time datetime="2026-06-04T16:30:00Z">June 4</time>'
+        "<article><p>Core consumer inflation eased more than expected in May.</p>"
+        "</article></body></html>"
+    )
+
+    async def fake_fetch(urls, max_concurrent=None):
+        assert max_concurrent == 4
+        return [(url, article_html) for url in urls]
+
+    scraper = HTMLHubScraper.from_config(cfg, history_file=str(tmp_path / "h.parquet"))
+    with (
+        patch.object(scraper, "fetch_html", return_value=hub_html),
+        patch.object(scraper, "fetch_urls_concurrently", fake_fetch),
+    ):
+        df = scraper.run()
+
+    assert len(df) == 1
+    assert df.iloc[0]["title"] == "CPI cools below forecast"
+    assert df.iloc[0]["date"] is not None

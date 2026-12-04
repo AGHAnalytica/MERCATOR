@@ -1,21 +1,23 @@
-"""News and content scraping package."""
+"""Config-driven news and content scraping package."""
 
-from .apnews_scraper import APNewsScraper
-from .bankier_scraper import BankierScraper
 from .base_scraper import BaseScraper
-from .bbc_scraper import BBCScraper
-from .cnbc_scraper import CNBCScraper
-from .marketwatch_scraper import MarketWatchScraper
-from .pap_biznes_scraper import PapBiznesScraper
-from .scrape_runner import run_real_scrapers
+from .html_hub_scraper import HTMLHubScraper
+from .rss_scraper import RSSScraper
+from .scrape_runner import (
+    CUSTOM_SCRAPER_REGISTRY,
+    build_scraper,
+    build_scrapers_from_config,
+    register_scraper,
+    run_real_scrapers,
+)
 
 __all__ = [
-    "APNewsScraper",
-    "BBCScraper",
-    "BankierScraper",
     "BaseScraper",
-    "CNBCScraper",
-    "MarketWatchScraper",
-    "PapBiznesScraper",
+    "CUSTOM_SCRAPER_REGISTRY",
+    "HTMLHubScraper",
+    "RSSScraper",
+    "build_scraper",
+    "build_scrapers_from_config",
+    "register_scraper",
     "run_real_scrapers",
 ]
