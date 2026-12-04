@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 from urllib.parse import urlsplit
 
 import pyarrow as pa
@@ -136,7 +137,21 @@ def write_articles(records: Iterable[dict[str, object]], output: Path) -> None:
             pq.ParquetWriter(parquet_path, SCHEMA) as writer,
         ):
             seen.execute("CREATE TABLE hashes (value BLOB PRIMARY KEY) WITHOUT ROWID")
-            for record in records:
+            started_at = last_report = monotonic()
+            for processed, record in enumerate(records):
+                now = monotonic()
+                if now - last_report >= 15:
+                    logger.info(
+                        "Processed %d rows (%.0f rows/s), "
+                        "accepted %d, rejected %d, duplicates %d.",
+                        processed,
+                        processed / (now - started_at),
+                        sources.total(),
+                        rejected,
+                        duplicates,
+                    )
+                    last_report = now
+
                 article = normalize_record(record)
                 if article is None:
                     rejected += 1
