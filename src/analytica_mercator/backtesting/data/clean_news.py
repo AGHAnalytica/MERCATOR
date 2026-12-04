@@ -115,6 +115,30 @@ def load_universe_tickers(
     return tickers
 
 
+def _infer_provider_from_path(file_path: Path, root_dir: Path) -> str:
+    """Infer provider identifier from a file path nested under ``news/raw/<provider>``.
+
+    Args:
+        file_path: Parquet file path being read.
+        root_dir: Root directory passed to :func:`filter_historical_news`.
+
+    Returns:
+        Lowercase provider name if resolvable from directory hierarchy, else
+        ``"unknown"``.
+    """
+    try:
+        rel_parts = file_path.resolve().relative_to(root_dir.resolve()).parts
+    except ValueError:
+        rel_parts = ()
+
+    if rel_parts and not rel_parts[0].startswith("year=") and len(rel_parts) > 1:
+        return rel_parts[0].lower()
+
+    if root_dir.parent.name == "raw" and root_dir.name:
+        return root_dir.name.lower()
+    return "unknown"
+
+
 def filter_historical_news(
     input_dir: Path | None = None,
     output_path: Path | None = None,
@@ -122,8 +146,13 @@ def filter_historical_news(
     end_date: str | None = None,
     min_length: int | None = None,
     instruments_path: Path | None = None,
+    provider: str | None = None,
 ) -> pd.DataFrame:
-    """Filter historical news files and save high-signal articles as Parquet.
+    """Filter multi-source historical news Parquet files and save a unified corpus.
+
+    Reads one provider subdirectory when ``provider`` is specified, or recursively
+    ingests and cross-deduplicates all providers under
+    ``config.paths.historical.news_raw_dir``.
 
     Args:
         input_dir: Directory containing partitioned Parquet files (or single file).
@@ -132,11 +161,18 @@ def filter_historical_news(
         end_date: Latest date string (``YYYY-MM-DD``).
         min_length: Minimum clean content length threshold.
         instruments_path: Optional path to instruments CSV.
+        provider: Optional provider subdirectory name (e.g. ``"alpaca"``, ``"ibkr"``)
+            used when ``input_dir`` is ``None``.
 
     Returns:
-        Filtered DataFrame of high-signal articles.
+        Filtered DataFrame of high-signal articles with ``provider`` column.
     """
-    input_dir = input_dir or config.paths.historical.partitioned_dir
+    if input_dir is None:
+        input_dir = (
+            config.paths.historical.raw_news_dir(provider)
+            if provider
+            else config.paths.historical.news_raw_dir
+        )
     output_path = output_path or config.paths.historical.news_filtered
     min_len = (
         int(min_length)
@@ -157,8 +193,17 @@ def filter_historical_news(
     target_tickers = load_universe_tickers(instruments_path)
     logger.info(f"Loaded {len(target_tickers)} universe tickers for matching.")
 
-    tables = [pq.read_table(file_path) for file_path in parquet_files]
-    df = pa.concat_tables(tables).to_pandas()
+    tables: list[pa.Table] = []
+    for file_path in parquet_files:
+        tbl = pq.read_table(file_path)
+        if "provider" not in tbl.column_names:
+            inferred = provider or _infer_provider_from_path(Path(file_path), input_dir)
+            tbl = tbl.append_column(
+                "provider", pa.array([inferred] * tbl.num_rows, type=pa.string())
+            )
+        tables.append(tbl)
+
+    df = pa.concat_tables(tables, promote_options="permissive").to_pandas()
     initial_count = len(df)
     logger.info(f"Initial raw articles count: {initial_count:,}")
 
@@ -249,14 +294,14 @@ def clean_historical_news(
 
     Args:
         input_path: Raw Parquet file or partitioned directory path. Defaults to
-            ``config.paths.historical.partitioned_dir`` if non-empty, else
-            ``config.paths.historical.news_parquet``.
+            ``config.paths.historical.news_raw_dir`` if it contains Parquet files,
+            else ``config.paths.historical.news_parquet``.
         output_path: Output Parquet file path. Defaults to
             ``config.paths.historical.news_clean``.
     """
     if input_path is None:
-        partitioned = config.paths.historical.partitioned_dir
-        if partitioned.exists() and any(partitioned.iterdir()):
+        partitioned = config.paths.historical.news_raw_dir
+        if partitioned.exists() and any(partitioned.rglob("*.parquet")):
             input_path = partitioned
         else:
             input_path = config.paths.historical.news_parquet

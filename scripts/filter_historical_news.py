@@ -16,8 +16,17 @@ def main() -> None:
     parser.add_argument(
         "--input-dir",
         type=str,
-        default=str(config.paths.historical.partitioned_dir),
-        help="Path to partitioned Parquet directory.",
+        default=None,
+        help=(
+            "Path to raw partitioned Parquet directory "
+            "(defaults to all providers under config.paths.historical.news_raw_dir)."
+        ),
+    )
+    parser.add_argument(
+        "--provider",
+        type=str,
+        default=None,
+        help="Optional single provider subdirectory (e.g. alpaca, ibkr, tiingo).",
     )
     parser.add_argument(
         "--output-path",
@@ -61,12 +70,13 @@ def main() -> None:
     )
 
     filter_historical_news(
-        input_dir=Path(args.input_dir),
+        input_dir=Path(args.input_dir) if args.input_dir else None,
         output_path=Path(args.output_path),
         start_date=args.start_date,
         end_date=args.end_date,
         min_length=args.min_length,
         instruments_path=Path(args.instruments) if args.instruments else None,
+        provider=args.provider,
     )
 
 

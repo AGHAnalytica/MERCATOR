@@ -76,7 +76,7 @@ class BacktestDataLoader:
         strat_cfg = config.backtesting.strategy
         self.xfinlink_dir = Path(xfinlink_dir or config.paths.historical.xfinlink)
         self.market_prices_dir = Path(
-            market_prices_dir or config.backtesting.data.market_prices_dir
+            market_prices_dir or config.paths.historical.market_prices
         )
         self.signal_log = signal_log or SignalLog()
         self.universe_index = (universe_index or strat_cfg.universe_index).lower()

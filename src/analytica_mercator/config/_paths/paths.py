@@ -16,48 +16,82 @@ def _resolve_repo_path(v: Any) -> Path:
     return p.resolve()
 
 
-class InputPaths(BaseModel):
-    """Static reference tables and ad-hoc test inputs."""
+class LivePaths(BaseModel):
+    """Ephemeral local runtime caches and logs for live 15-minute pipeline ticks."""
 
-    instruments_large: Path = Path("data/instruments/instruments_sample_large.csv")
-    articles_large: Path = Path("data/scraping/articles_sample_large.csv")
+    scraped_history: Path = Path("data/live/scraped_history.parquet")
+    latest_articles: Path = Path("data/live/latest_articles.parquet")
+    feature_store: Path = Path("data/live/topic_features.parquet")
+    signal_log: Path = Path("data/live/signals_log.parquet")
 
     @field_validator("*", mode="before")
     @classmethod
     def resolve_path(cls, v: Any) -> Path:
-        """Resolve all input paths relative to the repository root."""
+        """Resolve all live runtime paths relative to the repository root."""
         return _resolve_repo_path(v)
 
 
-class OutputPaths(BaseModel):
-    """CSV and Parquet destinations for pipeline analytical outputs."""
+class HistoricalPaths(BaseModel):
+    """Multi-source historical news, market data, and replay archive paths."""
 
-    test_results_dir: Path = Path("data/test_results")
-    topics_csv: Path
-    topics_parquet: Path
-    global_trends_csv: Path
-    global_trends_parquet: Path
-    instrument_trends_csv: Path
-    instrument_trends_parquet: Path
-    signals_csv: Path
-    signals_parquet: Path
-    topics_large_csv: Path = Path("data/test_results/topics_report_large.csv")
+    news_raw_dir: Path = Path("data/historical/news/raw")
+    news_filtered: Path = Path("data/historical/news/corpus/news_filtered.parquet")
+    news_parquet: Path = Path("data/historical/news/corpus/news_raw.parquet")
+    news_clean: Path = Path("data/historical/news/corpus/news_clean.parquet")
+    xfinlink: Path = Path("data/historical/market/xfinlink")
+    market_prices: Path = Path("data/historical/market/yahoo")
+    universe_instruments: Path = Path("data/historical/market/universe_instruments.csv")
+    feature_store: Path = Path("data/historical/replay/topic_features.parquet")
+    signal_log: Path = Path("data/historical/replay/signals_log.parquet")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def resolve_path(cls, v: Any) -> Path:
+        """Resolve all historical data paths relative to the repository root."""
+        return _resolve_repo_path(v)
+
+    def raw_news_dir(self, provider: str) -> Path:
+        """Return the Hive-partitioned raw news directory for a given ``provider``.
+
+        Args:
+            provider: Provider identifier (e.g. ``"alpaca"``, ``"ibkr"``,
+                ``"gdelt"``, ``"finnlp"``, ``"sec_edgar"``, ``"tiingo"``).
+
+        Returns:
+            Resolved ``Path`` inside :attr:`news_raw_dir`.
+
+        Raises:
+            ValueError: If ``provider`` is blank.
+        """
+        cleaned = provider.strip().lower()
+        if not cleaned:
+            raise ValueError("News provider name cannot be empty.")
+        return (self.news_raw_dir / cleaned).resolve()
+
+
+class OutputPaths(BaseModel):
+    """Locally generated PyBroker backtest and ad-hoc debugging outputs."""
+
+    backtests_dir: Path = Path("data/outputs/backtests")
+    backtest_metrics: Path = Path("data/outputs/backtests/variant_metrics.parquet")
+    backtest_portfolio: Path = Path("data/outputs/backtests/portfolio_equity.parquet")
+    backtest_trades: Path = Path("data/outputs/backtests/trades.parquet")
+    backtest_orders: Path = Path("data/outputs/backtests/orders.parquet")
+    ad_hoc_dir: Path = Path("data/outputs/ad_hoc")
+    topics_csv: Path = Path("data/outputs/ad_hoc/topics_report.csv")
+    global_trends_csv: Path = Path("data/outputs/ad_hoc/global_trends_report.csv")
+    instrument_trends_csv: Path = Path(
+        "data/outputs/ad_hoc/instrument_trends_report.csv"
+    )
+    signals_csv: Path = Path("data/outputs/ad_hoc/signals_report.csv")
+    topics_large_csv: Path = Path("data/outputs/ad_hoc/topics_report_large.csv")
     global_trends_large_csv: Path = Path(
-        "data/test_results/global_trends_report_large.csv"
+        "data/outputs/ad_hoc/global_trends_report_large.csv"
     )
     instrument_trends_large_csv: Path = Path(
-        "data/test_results/instrument_trends_report_large.csv"
+        "data/outputs/ad_hoc/instrument_trends_report_large.csv"
     )
-    signals_large_csv: Path = Path("data/test_results/signals_report_large.csv")
-    backtest_results_dir: Path = Path("data/backtest_results")
-    backtest_metrics_parquet: Path = Path(
-        "data/backtest_results/variant_metrics.parquet"
-    )
-    backtest_portfolio_parquet: Path = Path(
-        "data/backtest_results/portfolio_equity.parquet"
-    )
-    backtest_trades_parquet: Path = Path("data/backtest_results/trades.parquet")
-    backtest_orders_parquet: Path = Path("data/backtest_results/orders.parquet")
+    signals_large_csv: Path = Path("data/outputs/ad_hoc/signals_report_large.csv")
 
     @field_validator("*", mode="before")
     @classmethod
@@ -67,10 +101,9 @@ class OutputPaths(BaseModel):
 
 
 class LogsPaths(BaseModel):
-    """Application log file template and append-only signal evaluation dataset."""
+    """Application rotating log file template."""
 
-    log: Path
-    signal_log: Path
+    log: Path = Path("logs/{date}.log")
 
     @field_validator("*", mode="before")
     @classmethod
@@ -79,44 +112,10 @@ class LogsPaths(BaseModel):
         return _resolve_repo_path(v)
 
 
-class CachePaths(BaseModel):
-    """Rolling Parquet caches for topic features, scraper history, and latest batch."""
-
-    feature_store: Path
-    scraped_history: Path = Path("data/scraping/scraped_history.parquet")
-    latest_articles: Path = Path("data/scraping/latest_articles.parquet")
-
-    @field_validator("*", mode="before")
-    @classmethod
-    def resolve_path(cls, v: Any) -> Path:
-        """Resolve all cache paths relative to the repository root."""
-        return _resolve_repo_path(v)
-
-
-class HistoricalPaths(BaseModel):
-    """Storage paths for raw, partitioned, and cleaned historical news archives."""
-
-    news_csv: Path = Path("data/historical/alpaca_news.csv")
-    news_parquet: Path = Path("data/historical/alpaca_news.parquet")
-    news_clean: Path = Path("data/historical/alpaca_news_clean.parquet")
-    news_filtered: Path = Path("data/historical/alpaca_news_filtered.parquet")
-    partitioned_dir: Path = Path("data/historical/alpaca_news_partitioned")
-    xfinlink: Path = Path("data/historical/xfinlink")
-    feature_store: Path = Path("data/historical/historical_topic_features.parquet")
-    signal_log: Path = Path("data/historical/historical_signals_log.parquet")
-
-    @field_validator("*", mode="before")
-    @classmethod
-    def resolve_path(cls, v: Any) -> Path:
-        """Resolve all historical data paths relative to the repository root."""
-        return _resolve_repo_path(v)
-
-
 class Paths(BaseModel):
     """Aggregated filesystem path configuration across all pipeline stages."""
 
-    input: InputPaths
-    output: OutputPaths
-    logs: LogsPaths
-    cache: CachePaths
+    live: LivePaths = LivePaths()
     historical: HistoricalPaths = HistoricalPaths()
+    outputs: OutputPaths = OutputPaths()
+    logs: LogsPaths = LogsPaths()

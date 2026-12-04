@@ -55,7 +55,7 @@ class FeatureStore:
 
     def __init__(
         self,
-        path: str = str(config.paths.cache.feature_store),
+        path: str = str(config.paths.live.feature_store),
         max_window_hours: float = config.hyperparams.windows.feature_store_max_hours,
     ) -> None:
         """Initialize the feature store.
