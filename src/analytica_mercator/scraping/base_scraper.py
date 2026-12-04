@@ -71,7 +71,7 @@ class BaseScraper(ABC):
                 "Accept-Language": "en-US,en;q=0.9",
             }
         )
-        self.history_file = history_file or str(config.paths.cache.scraped_history)
+        self.history_file = history_file or str(config.paths.live.scraped_history)
         self.min_content_length = min_content_length
         self.fetch_delay = (
             float(fetch_delay)

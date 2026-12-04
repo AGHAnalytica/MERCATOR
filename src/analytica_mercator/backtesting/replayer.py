@@ -1,6 +1,6 @@
 """Historical news feature ingestion and chronological tick replay orchestrator.
 
-Bridges filtered historical news archives (``alpaca_news_filtered.parquet``) and the
+Bridges filtered historical news archives (``news_filtered.parquet``) and the
 PyBroker simulation engine by ingesting article features in checkpointed batches into
 an unpruned historical :class:`FeatureStore` and replaying :class:`TickRunner`
 chronologically across historical timestamps without future look-ahead bias.
@@ -50,7 +50,7 @@ def build_universe_instruments_csv(
     Returns:
         Path to the written instruments CSV file.
     """
-    dest = Path(output_csv_path or config.paths.input.instruments_large)
+    dest = Path(output_csv_path or config.paths.historical.universe_instruments)
     xfl_dir = Path(xfinlink_dir or config.paths.historical.xfinlink)
     target_indices = list(indices or config.backtesting.xfinlink.indices)
 

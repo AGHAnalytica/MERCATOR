@@ -3,12 +3,12 @@
 Stages:
 1. Build or refresh the survivorship-free instrument universe CSV from local Xfinlink
    index snapshots (`--refresh-universe`).
-2. Ingest unseen historical articles from `alpaca_news_filtered.parquet` into the
+2. Ingest unseen historical articles from `news_filtered.parquet` into the
    unpruned historical FeatureStore in checkpointed batches (`--skip-ingest` to skip).
 3. Replay `TickRunner` chronologically across historical dates into the historical
    SignalLog (`--skip-replay` to skip).
 4. Evaluate all configured A/B/n severity variants in `PyBrokerBacktester` and persist
-   metrics, equity curves, trades, and orders to `data/backtest_results/`.
+   metrics, equity curves, trades, and orders to `data/outputs/backtests/`.
 """
 
 import argparse
@@ -76,7 +76,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--refresh-universe",
         action="store_true",
-        help="Rebuild instruments_sample_large.csv from Xfinlink index rosters.",
+        help="Rebuild universe_instruments.csv from Xfinlink index rosters.",
     )
     parser.add_argument(
         "--skip-ingest",

@@ -224,8 +224,10 @@ __marimo__/
 _common_metadata
 _metadata
 
-# Data & generated outputs
-data/
+# Data & generated outputs (ignore all data files, preserve directory skeleton via .gitkeep)
+data/**/*
+!data/**/
+!data/**/.gitkeep
 
 # Prevent accidental data storage inside src
 src/**/data/

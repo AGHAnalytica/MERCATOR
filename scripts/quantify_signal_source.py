@@ -53,7 +53,7 @@ def _make_group(
 # ---------------------------------------------------------------- A) empirical
 def measure_empirical() -> None:
     """Measure empirical correlation between article count and |severity|."""
-    df = pd.read_csv(config.paths.output.instrument_trends_large_csv)
+    df = pd.read_csv(config.paths.outputs.instrument_trends_large_csv)
     df["n_topics"] = df["topic_ids"].apply(lambda s: len(ast.literal_eval(str(s))))
     df["abs_sev"] = df["severity"].abs()
     corr_val = df["n_topics"].corr(df["abs_sev"])

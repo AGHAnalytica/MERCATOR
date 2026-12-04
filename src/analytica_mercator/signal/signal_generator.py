@@ -379,9 +379,9 @@ if __name__ == "__main__":
     )
     logger.info("====== SignalGenerator Module Test ======")
     try:
-        instrument_trends = pd.read_csv(config.paths.output.instrument_trends_csv)
+        instrument_trends = pd.read_csv(config.paths.outputs.instrument_trends_csv)
         try:
-            global_trends = pd.read_csv(config.paths.output.global_trends_csv)
+            global_trends = pd.read_csv(config.paths.outputs.global_trends_csv)
         except (FileNotFoundError, pd.errors.EmptyDataError):
             global_trends = pd.DataFrame()
 
@@ -389,7 +389,8 @@ if __name__ == "__main__":
         logger.info("====== Signal Generation Completed ======")
         logger.info(f"\n{signals.to_string(index=False)}")
 
-        signals.to_csv(config.paths.output.signals_csv, index=False)
-        logger.debug(f"Saved signals to {config.paths.output.signals_csv}")
+        config.paths.outputs.signals_csv.parent.mkdir(parents=True, exist_ok=True)
+        signals.to_csv(config.paths.outputs.signals_csv, index=False)
+        logger.debug(f"Saved signals to {config.paths.outputs.signals_csv}")
     except Exception as e:
         logger.error(f"SignalGenerator test failed: {e}", exc_info=True)
