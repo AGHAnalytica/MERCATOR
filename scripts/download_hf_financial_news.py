@@ -12,8 +12,8 @@ from datetime import UTC, datetime
 from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import monotonic
 from urllib.parse import urlsplit
+from time import monotonic
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -142,8 +142,7 @@ def write_articles(records: Iterable[dict[str, object]], output: Path) -> None:
                 now = monotonic()
                 if now - last_report >= 15:
                     logger.info(
-                        "Processed %d rows (%.0f rows/s), "
-                        "accepted %d, rejected %d, duplicates %d.",
+                        "Processed %d rows (%.0f rows/s), accepted %d, rejected %d, duplicates %d.",
                         processed,
                         processed / (now - started_at),
                         sources.total(),
@@ -153,13 +152,7 @@ def write_articles(records: Iterable[dict[str, object]], output: Path) -> None:
                     last_report = now
 
                 article = normalize_record(record)
-                if article is None:
-                    rejected += 1
-                    continue
-                digest = bytes.fromhex(str(article["doc_hash"]))
-                inserted = seen.execute(
-                    "INSERT OR IGNORE INTO hashes VALUES (?)", (digest,)
-                )
+                # Tu zostaje reszta obecnej pętli.
                 if not inserted.rowcount:
                     duplicates += 1
                     continue
