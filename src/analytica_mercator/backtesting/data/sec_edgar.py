@@ -9,7 +9,11 @@ import os
 from typing import Any
 
 import pandas as pd
+import requests
 from dotenv import load_dotenv
+
+from analytica_mercator.config import config
+from analytica_mercator.config._backtesting import SecEdgarConfig
 
 logger = logging.getLogger(__name__)
 
@@ -108,3 +112,38 @@ def _filter_8k_filings(
         filings["acceptance_datetime"], utc=True
     )
     return filings.reset_index(drop=True)
+
+
+class SecEdgarFetcher:
+    """Download SEC EDGAR Form 8-K filings within the fair-access rate limit."""
+
+    def __init__(self, session: requests.Session, settings: SecEdgarConfig) -> None:
+        """Initialize the fetcher with an HTTP session and SEC EDGAR settings.
+
+        Args:
+            session: HTTP session with the SEC ``User-Agent`` header already set.
+            settings: Endpoints, rate limit, retries and target 8-K items.
+        """
+        self.session = session
+        self.settings = settings
+        self._min_interval = 1.0 / settings.max_requests_per_second
+        self._last_request_at = 0.0
+
+    @classmethod
+    def build_default(cls) -> "SecEdgarFetcher":
+        """Build a fetcher from ``config.backtesting.sec_edgar`` and ``SEC_USER_AGENT``.
+
+        Returns:
+            Fetcher with a ``requests.Session`` carrying the SEC ``User-Agent``.
+
+        Raises:
+            ValueError: If ``SEC_USER_AGENT`` is missing or blank.
+        """
+        session = requests.Session()
+        session.headers.update(
+            {
+                "User-Agent": _build_user_agent(),
+                "Accept-Encoding": "gzip, deflate",
+            }
+        )
+        return cls(session=session, settings=config.backtesting.sec_edgar)
