@@ -12,6 +12,7 @@ from analytica_mercator.scraping import (
     MarketWatchScraper,
     PapBiznesScraper,
 )
+from tests.helpers import make_source_entry
 
 BANKIER_ARTICLE_URL = "https://www.bankier.pl/wiadomosc/KNF-odpowiada-9230843.html"
 MARKETWATCH_ARTICLE_URL = "https://www.marketwatch.com/story/oracle-stock-630d30ec"
@@ -40,6 +41,10 @@ def _rss(items: Sequence[dict[str, str]]) -> str:
 def _serve_feeds(scraper: BaseScraper, feeds: dict[str, str]):
     """Patch ``fetch_html`` so each feed URL returns its canned RSS document."""
     scraper.rss_feeds = list(feeds)
+    scraper.source_registry = {}
+    for feed_url in feeds:
+        hostname = scraper._extract_hostname(feed_url)
+        scraper.source_registry[hostname] = make_source_entry(hostname)
     return patch.object(scraper, "fetch_html", side_effect=feeds.get)
 
 
@@ -198,6 +203,7 @@ def test_apnews_scraper_discovers_hub_links_and_extracts_articles(tmp_path):
 
     history = str(tmp_path / "ap_history.parquet")
     scraper = APNewsScraper(history_file=history)
+    scraper.source_registry = {"apnews.com": make_source_entry("apnews.com")}
     scraper.hub_urls = ["https://apnews.com/hub/business"]
 
     hub_html = """

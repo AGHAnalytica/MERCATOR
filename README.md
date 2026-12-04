@@ -92,6 +92,29 @@ For full CLI workflows (Xfinlink PIT dumps, historical news filtering, resumable
 
 ---
 
+## Adding a New Source
+
+Every new news source must be registered and reviewed in
+[`configs/source_registry.yaml`](configs/source_registry.yaml) before writing or
+enabling a scraper. Complete this checklist before opening a PR:
+
+1. Check the publisher's `robots.txt` in a browser and with the scraper's
+   user-agent; responses can differ.
+2. Review the publisher's Terms of Service for automated-access restrictions
+   and identify legal alternatives such as an official API, RSS, or licensed data.
+3. Add an entry with `status` (`allowed`, `forbidden`, `unknown`, or
+   `license_required`), `robots`, `tos`, `checked_by`, and `checked_at`.
+   `load_sources()` validates the YAML with Pydantic; use `unknown` while review
+   is pending.
+4. `BaseScraper` refuses unregistered domains and any status other than
+   `allowed`. Changing a source to `allowed` requires PR review.
+
+The registry, keyed by `.hostname`, tracks legal and scraping compliance.
+[`configs/sources.yaml`](configs/sources.yaml) separately stores publisher
+credibility weights used for sentiment scoring.
+
+---
+
 ## Contributors
 
 | Name | GitHub & Socials | Role |
