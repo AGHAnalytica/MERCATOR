@@ -19,7 +19,7 @@ _YAML_DIR = REPO_ROOT / "configs"
 
 class Config(BaseModel):
     """Root application configuration combining paths, hyperparams, severity,
-    backtesting, sources, and instruments.
+    backtesting, sources, source_registry, and instruments.
     """
 
     paths: Paths

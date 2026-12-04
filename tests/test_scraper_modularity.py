@@ -1,35 +1,20 @@
 """Tests for BaseScraper modularity, deduplication and robots.txt compliance."""
 
-from datetime import date
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pandas as pd
 import requests
 
-from analytica_mercator.config import SourceEntry
-from analytica_mercator.scraping import BaseScraper, run_real_scrapers
+from analytica_mercator.scraping import (
+    BaseScraper,
+    SourceNotAllowedError,
+    run_real_scrapers,
+)
+from tests.helpers import make_source_entry
 
 ROBOTS_TXT = "User-agent: *\nDisallow: /private/\nCrawl-delay: 3\n"
-
-
-def _allowed_entry(domain: str) -> SourceEntry:
-    """Build a minimal allowed source registry entry for a test domain."""
-    return SourceEntry.model_validate(
-        {
-            "name": domain,
-            "domain": domain,
-            "status": "allowed",
-            "robots": {
-                "url": f"https://{domain}/robots.txt",
-                "browser_checked": False,
-            },
-            "tos": {},
-            "paywall": False,
-            "checked_by": "test",
-            "checked_at": date(2026, 1, 1),
-        }
-    )
 
 
 class _DummySocialScraper(BaseScraper):
@@ -167,13 +152,13 @@ def _scraper_with_robots(
         history_file=str(tmp_path / "history.parquet"), posts=[]
     )
     scraper.source_registry = {
-        domain: _allowed_entry(domain) for domain in ("example.com", "other.com")
+        domain: make_source_entry(domain) for domain in ("example.com", "other.com")
     }
 
-    def fake_get(url: str, timeout: int | None = None) -> MagicMock:
+    def fake_get(url: str, **kwargs: Any) -> MagicMock:
         if url.endswith("/robots.txt"):
             return MagicMock(status_code=robots_status, text=robots_text)
-        return MagicMock(status_code=200, text=f"<html>{url}</html>")
+        return MagicMock(status_code=200, text=f"<html>{url}</html>", headers={})
 
     scraper.session.get = MagicMock(side_effect=fake_get)
     return scraper
@@ -282,6 +267,7 @@ class _FakeAiohttpResponse:
     def __init__(self, url: str) -> None:
         self.url = url
         self.status = 200
+        self.headers: dict[str, str] = {}
 
     async def __aenter__(self) -> "_FakeAiohttpResponse":
         return self
@@ -310,7 +296,7 @@ class _FakeAiohttpSession:
     async def __aexit__(self, *exc_info: Any) -> None:
         return None
 
-    def get(self, url: str, timeout: int | None = None) -> _FakeAiohttpResponse:
+    def get(self, url: str, **kwargs: Any) -> _FakeAiohttpResponse:
         _FakeAiohttpSession.requested.append(url)
         return _FakeAiohttpResponse(url)
 
@@ -336,3 +322,23 @@ async def test_fetch_urls_concurrently_honors_robots_and_crawl_delay(tmp_path):
     assert _FakeAiohttpSession.requested == urls[1:]
     assert mock_async_sleep.await_count == 2
     mock_async_sleep.assert_awaited_with(3.0)
+
+
+def test_run_real_scrapers_logs_warning_for_disallowed_source(tmp_path, caplog):
+    class _BlockedScraper(BaseScraper):
+        def run(self) -> pd.DataFrame:
+            raise SourceNotAllowedError(
+                "Source 'blocked.example' has status 'forbidden'"
+            )
+
+    scraper = _BlockedScraper(history_file=str(tmp_path / "history.parquet"))
+    caplog.set_level(
+        logging.WARNING, logger="analytica_mercator.scraping.scrape_runner"
+    )
+
+    result = run_real_scrapers(scrapers=[scraper])
+
+    assert result.empty
+    assert any(record.levelno == logging.WARNING for record in caplog.records)
+    assert not any(record.levelno >= logging.ERROR for record in caplog.records)
+    assert "Skipping _BlockedScraper" in caplog.text

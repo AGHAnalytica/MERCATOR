@@ -92,6 +92,14 @@ analytica\_mercator.config.\_severity.severity module
    :show-inheritance:
    :undoc-members:
 
+analytica\_mercator.config.\_source\_registry.source\_registry module
+---------------------------------------------------------------------
+
+.. automodule:: analytica_mercator.config._source_registry.source_registry
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 Module contents
 ---------------
 

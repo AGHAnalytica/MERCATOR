@@ -377,7 +377,7 @@ sources:
     user_agent: null
     checked_by: "Michał Hałas"
     checked_at: 2026-11-30
-    notes: ""
+    notes: "Archive filings host; register data.sec.gov separately for JSON submissions/XBRL API endpoints in Issue #41."
 
   tiingo:
     name: "Tiingo News API"

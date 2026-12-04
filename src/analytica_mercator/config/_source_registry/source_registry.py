@@ -96,12 +96,51 @@ class SourceEntry(BaseModel):
             raise ValueError("Source domain must not contain a URL scheme.")
         if ":" in normalized:
             raise ValueError("Source domain must not contain a port.")
-        if "/" in normalized:
+        if "/" in normalized or "\\" in normalized:
             raise ValueError("Source domain must not contain slashes.")
+        if normalized.endswith("."):
+            raise ValueError("Source domain must not have a trailing dot.")
         hostname = urlsplit(f"https://{normalized}").hostname
         if hostname != normalized:
             raise ValueError(f"Source domain must be a bare hostname: {normalized}")
         return normalized
+
+    @field_validator("user_agent")
+    @classmethod
+    def validate_user_agent(cls, value: str | None) -> str | None:
+        """Reject empty or whitespace-only custom ``User-Agent`` overrides.
+
+        Args:
+            value: Optional custom user-agent string.
+
+        Returns:
+            Trimmed user-agent string or ``None``.
+
+        Raises:
+            ValueError: If a provided user-agent string is blank.
+        """
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("Source user_agent cannot be blank.")
+        return trimmed
+
+    @model_validator(mode="after")
+    def validate_allowed_method(self) -> "SourceEntry":
+        """Require a concrete access method whenever a source is ``allowed``.
+
+        Returns:
+            The validated source entry.
+
+        Raises:
+            ValueError: If ``status`` is ``allowed`` while ``method`` is ``none``.
+        """
+        if self.status == "allowed" and self.method == "none":
+            raise ValueError(
+                "Allowed sources must specify an access method other than 'none'."
+            )
+        return self
 
 
 class SourceRegistryConfig(BaseModel):

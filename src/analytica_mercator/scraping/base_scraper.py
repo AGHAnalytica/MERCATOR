@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import aiohttp
@@ -53,6 +53,8 @@ class BaseScraper(ABC):
     ARTICLE_COLUMNS = ["doc_hash", "source", "url", "date", "title", "content"]
     HISTORY_COLUMNS = ["doc_hash", "url", "scraped_at"]
     HISTORY_RETENTION_HOURS = float(config.hyperparams.scraping.history_retention_hours)
+    MAX_REDIRECTS = 5
+    _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
     def __init__(
         self,
@@ -70,11 +72,12 @@ class BaseScraper(ABC):
             source_registry: Optional hostname-keyed source registry override.
         """
         scraping_cfg = config.hyperparams.scraping
-        self.source_registry: dict[str, SourceEntry] = (
-            dict(source_registry)
-            if source_registry is not None
-            else dict(config.source_registry)
+        raw_registry = (
+            source_registry if source_registry is not None else config.source_registry
         )
+        self.source_registry: dict[str, SourceEntry] = {
+            self._extract_hostname(host): entry for host, entry in raw_registry.items()
+        }
         self.session = requests.Session()
         self.session.headers.update(
             {
@@ -147,6 +150,28 @@ class BaseScraper(ABC):
                 "only 'allowed' sources may be scraped."
             )
         return entry
+
+    def is_source_allowed(self, url_or_domain: str) -> bool:
+        """Return ``True`` if ``url_or_domain`` resolves to an ``allowed`` source."""
+        try:
+            self._ensure_source_allowed(url_or_domain)
+        except (SourceNotAllowedError, ValueError):
+            return False
+        return True
+
+    def _resolve_user_agent(self, entry: SourceEntry) -> str:
+        """Return the per-source ``User-Agent`` override or the session default."""
+        return entry.user_agent or str(self.session.headers["User-Agent"])
+
+    @staticmethod
+    def _resolve_redirect_target(current_url: str, location: str | None) -> str | None:
+        """Resolve an HTTP ``Location`` header relative to ``current_url``."""
+        if not location or not isinstance(location, str):
+            return None
+        trimmed = location.strip()
+        if not trimmed:
+            return None
+        return urljoin(current_url, trimmed)
 
     def _load_history(self) -> pd.DataFrame:
         """Load historical deduplication records from Parquet."""
@@ -227,45 +252,84 @@ class BaseScraper(ABC):
             logger.error(f"Error saving historical database to Parquet: {e}")
 
     def fetch_html(self, url: str) -> str | None:
-        """Fetch URL text synchronously, honoring robots.txt rules and Crawl-delay.
+        """Fetch URL text synchronously, enforcing registry policy, redirects, and
+        ``robots.txt``.
 
         Args:
             url: Target HTTP/HTTPS URL.
 
         Returns:
             Response body text, or ``None`` if disallowed by ``robots.txt``,
-            rate-limited/blocked, or on network error.
+            rate-limited/blocked, redirected too many times, or on network error.
+
+        Raises:
+            SourceNotAllowedError: If ``url`` or any redirect hop targets an
+                unregistered or non-allowed host.
         """
-        self._ensure_source_allowed(url)
-        user_agent = str(self.session.headers["User-Agent"])
-        parser = self._get_robots_parser(url)
-        if not parser.can_fetch(user_agent, url):
-            logger.info(f"Disallowed by robots.txt, skipping {url}")
-            return None
+        current_url = url
+        for _ in range(self.MAX_REDIRECTS + 1):
+            entry = self._ensure_source_allowed(current_url)
+            user_agent = self._resolve_user_agent(entry)
+            parser = self._get_robots_parser(current_url)
+            if not parser.can_fetch(user_agent, current_url):
+                logger.info(f"Disallowed by robots.txt, skipping {current_url}")
+                return None
 
-        delay = max(parser.crawl_delay(user_agent) or 0, self.fetch_delay)
-        if delay > 0:
-            time.sleep(delay)
+            delay = max(
+                float(parser.crawl_delay(user_agent) or 0.0),
+                entry.fetch_delay or 0.0,
+                self.fetch_delay,
+            )
+            if delay > 0:
+                time.sleep(delay)
 
-        try:
-            response = self.session.get(url, timeout=self.request_timeout)
+            request_kwargs: dict[str, Any] = {
+                "timeout": self.request_timeout,
+                "allow_redirects": False,
+            }
+            if entry.user_agent:
+                request_kwargs["headers"] = {"User-Agent": entry.user_agent}
+
+            try:
+                response = self.session.get(current_url, **request_kwargs)
+            except requests.exceptions.RequestException as e:
+                logger.error(f"Network error while fetching {current_url}: {e}")
+                return None
+
+            if response.status_code in self._REDIRECT_STATUSES:
+                headers = getattr(response, "headers", None)
+                location = headers.get("Location") if headers else None
+                next_url = self._resolve_redirect_target(current_url, location)
+                if not next_url:
+                    logger.warning(
+                        f"Redirect without Location header for {current_url}."
+                    )
+                    return None
+                current_url = next_url
+                continue
+
             if response.status_code in (403, 429):
                 logger.warning(
-                    f"Access blocked for {url} (Status: {response.status_code}). "
-                    "Pausing scraper."
+                    f"Access blocked for {current_url} "
+                    f"(Status: {response.status_code}). Pausing scraper."
                 )
                 return None
 
-            response.raise_for_status()
+            try:
+                response.raise_for_status()
+            except requests.exceptions.RequestException as e:
+                logger.error(f"Network error while fetching {current_url}: {e}")
+                return None
             return response.text
-        except requests.exceptions.RequestException as e:
-            logger.error(f"Network error while fetching {url}: {e}")
-            return None
+
+        logger.warning(f"Too many redirects while fetching {url}.")
+        return None
 
     async def fetch_urls_concurrently(
         self, urls: Sequence[str], max_concurrent: int | None = None
     ) -> list[tuple[str, str]]:
-        """Fetch URLs concurrently, honoring robots.txt and per-domain Crawl-delay.
+        """Fetch URLs concurrently, enforcing registry policy, redirects,
+        ``robots.txt``, and per-domain delays.
 
         Args:
             urls: Sequence of URLs to fetch.
@@ -274,16 +338,21 @@ class BaseScraper(ABC):
         Returns:
             List of ``(url, response_text)`` tuples (empty string on failure).
             URLs disallowed by ``robots.txt`` are omitted.
-        """
-        for url in urls:
-            self._ensure_source_allowed(url)
 
-        user_agent = str(self.session.headers["User-Agent"])
+        Raises:
+            SourceNotAllowedError: If any input URL or redirect hop targets an
+                unregistered or non-allowed host.
+        """
+        entries_by_url: dict[str, SourceEntry] = {
+            url: self._ensure_source_allowed(url) for url in urls
+        }
 
         allowed_urls = [
             url
             for url in urls
-            if self._get_robots_parser(url).can_fetch(user_agent, url)
+            if self._get_robots_parser(url).can_fetch(
+                self._resolve_user_agent(entries_by_url[url]), url
+            )
         ]
         skipped = len(urls) - len(allowed_urls)
         if skipped:
@@ -291,9 +360,15 @@ class BaseScraper(ABC):
 
         crawl_delays: dict[str, float] = {}
         for url in allowed_urls:
-            delay = self._get_robots_parser(url).crawl_delay(user_agent)
-            if delay:
-                crawl_delays[self._extract_hostname(url)] = float(delay)
+            entry = entries_by_url[url]
+            user_agent = self._resolve_user_agent(entry)
+            robots_delay = float(
+                self._get_robots_parser(url).crawl_delay(user_agent) or 0.0
+            )
+            effective_delay = max(robots_delay, entry.fetch_delay or 0.0)
+            if effective_delay > 0.0:
+                host = self._extract_hostname(url)
+                crawl_delays[host] = max(crawl_delays.get(host, 0.0), effective_delay)
         domain_locks = {host: asyncio.Lock() for host in crawl_delays}
 
         limit = (
@@ -306,23 +381,72 @@ class BaseScraper(ABC):
 
             async def download(url: str) -> tuple[str, str]:
                 async with semaphore:
-                    try:
-                        async with async_session.get(
-                            url, timeout=self.request_timeout
-                        ) as response:
-                            if response.status in (403, 429):
-                                logger.warning(
-                                    f"Async access blocked for {url}. "
-                                    f"(Status: {response.status}.)"
+                    current_url = url
+                    for hop in range(self.MAX_REDIRECTS + 1):
+                        entry = (
+                            entries_by_url[url]
+                            if hop == 0
+                            else self._ensure_source_allowed(current_url)
+                        )
+                        if hop > 0:
+                            user_agent = self._resolve_user_agent(entry)
+                            if not self._get_robots_parser(current_url).can_fetch(
+                                user_agent, current_url
+                            ):
+                                logger.info(
+                                    f"Redirect disallowed by robots.txt, "
+                                    f"skipping {current_url}"
                                 )
                                 return url, ""
 
-                            response.raise_for_status()
-                            html = await response.text()
-                            return url, html
-                    except Exception as e:
-                        logger.error(f"Async network error while fetching {url}: {e}")
-                        return url, ""
+                        request_kwargs: dict[str, Any] = {
+                            "timeout": self.request_timeout,
+                            "allow_redirects": False,
+                        }
+                        if entry.user_agent:
+                            request_kwargs["headers"] = {"User-Agent": entry.user_agent}
+
+                        try:
+                            async with async_session.get(
+                                current_url, **request_kwargs
+                            ) as response:
+                                if response.status in self._REDIRECT_STATUSES:
+                                    headers = getattr(response, "headers", None)
+                                    location = (
+                                        headers.get("Location") if headers else None
+                                    )
+                                    next_url = self._resolve_redirect_target(
+                                        current_url, location
+                                    )
+                                    if not next_url:
+                                        logger.warning(
+                                            f"Async redirect without Location header "
+                                            f"for {current_url}."
+                                        )
+                                        return url, ""
+                                    current_url = next_url
+                                    continue
+
+                                if response.status in (403, 429):
+                                    logger.warning(
+                                        f"Async access blocked for {current_url}. "
+                                        f"(Status: {response.status}.)"
+                                    )
+                                    return url, ""
+
+                                response.raise_for_status()
+                                html_text = await response.text()
+                                return url, html_text
+                        except SourceNotAllowedError:
+                            raise
+                        except Exception as e:
+                            logger.error(
+                                f"Async network error while fetching {current_url}: {e}"
+                            )
+                            return url, ""
+
+                    logger.warning(f"Too many async redirects while fetching {url}.")
+                    return url, ""
 
             async def fetch(url: str) -> tuple[str, str]:
                 host = self._extract_hostname(url)
@@ -423,8 +547,9 @@ class BaseScraper(ABC):
     def _get_robots_parser(self, url: str) -> RobotFileParser:
         """Return the cached ``robots.txt`` parser keyed by lowercase hostname.
 
-        Follows RFC 9309: 2xx responses are parsed, 4xx means no rules (allow
-        all); 429, 5xx or a network error disallows the whole domain.
+        Handles status codes per RFC 9309 (2xx responses are parsed, 4xx other
+        than 429 allow all; 429, 5xx, or network errors disallow all), sharing
+        one cached parser per hostname across scheme and port variants.
 
         Args:
             url: Any URL on the target domain.
@@ -439,10 +564,15 @@ class BaseScraper(ABC):
             return self._robots_parsers[host]
 
         parser = RobotFileParser()
-        authority = f"{host}:{parts.port}" if parts.port else host
+        formatted_host = f"[{host}]" if ":" in host else host
+        authority = f"{formatted_host}:{parts.port}" if parts.port else formatted_host
         robots_url = f"{parts.scheme}://{authority}/robots.txt"
+        request_kwargs: dict[str, Any] = {"timeout": self.request_timeout}
+        entry = self.source_registry.get(host)
+        if entry is not None and entry.user_agent:
+            request_kwargs["headers"] = {"User-Agent": entry.user_agent}
         try:
-            response = self.session.get(robots_url, timeout=self.request_timeout)
+            response = self.session.get(robots_url, **request_kwargs)
         except requests.exceptions.RequestException as e:
             logger.warning(f"Could not fetch robots.txt for {host}: {e}")
             parser.disallow_all = True

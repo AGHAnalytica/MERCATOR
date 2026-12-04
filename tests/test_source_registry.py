@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import urlsplit
 
 import pandas as pd
@@ -13,18 +13,29 @@ from pydantic import ValidationError
 
 from analytica_mercator.config import SourceEntry, config, load_sources
 from analytica_mercator.scraping import BaseScraper, SourceNotAllowedError
+from tests.helpers import make_source_entry
 
-ACTIVE_SCRAPER_HOSTS = {
-    "www.cnbc.com",
-    "apnews.com",
-    "feeds.bbci.co.uk",
+ARTICLE_TARGET_HOSTS = {
     "www.bbc.co.uk",
     "www.bbc.com",
-    "feeds.content.dowjones.io",
     "www.marketwatch.com",
-    "biznes.pap.pl",
-    "www.bankier.pl",
 }
+
+
+def _configured_scraping_hosts() -> set[str]:
+    """Collect all hostnames configured across scraping feeds and hubs."""
+    scraping_cfg = config.hyperparams.scraping
+    configured_urls = [
+        *scraping_cfg.cnbc_rss_feeds,
+        *scraping_cfg.apnews_hub_urls,
+        *scraping_cfg.bbc_rss_feeds,
+        *scraping_cfg.marketwatch_rss_feeds,
+        *scraping_cfg.pap_biznes_rss_feeds,
+        *scraping_cfg.bankier_rss_feeds,
+    ]
+    return {BaseScraper._extract_hostname(url) for url in configured_urls} | (
+        ARTICLE_TARGET_HOSTS
+    )
 
 
 class _MinimalScraper(BaseScraper):
@@ -51,6 +62,7 @@ def _source_document(
         "name": "Example",
         "domain": domain,
         "status": "allowed",
+        "method": "scraping",
         "robots": {
             "url": "https://example.com/robots.txt",
             "browser_checked": False,
@@ -82,12 +94,22 @@ def _make_scraper(
     return scraper
 
 
-def _entry(domain: str, status: str = "allowed") -> SourceEntry:
+def _entry(
+    domain: str,
+    status: str = "allowed",
+    *,
+    method: str | None = None,
+    fetch_delay: float | None = None,
+    user_agent: str | None = None,
+) -> SourceEntry:
     """Create a valid source entry for scraper-guard tests."""
-    document = _source_document(domain)
-    source = document["sources"]["example"]
-    source["status"] = status
-    return SourceEntry.model_validate(source)
+    return make_source_entry(
+        domain,
+        status=status,
+        method=method,
+        fetch_delay=fetch_delay,
+        user_agent=user_agent,
+    )
 
 
 def test_repository_registry_loads_and_matches_config() -> None:
@@ -95,7 +117,7 @@ def test_repository_registry_loads_and_matches_config() -> None:
     sources = load_sources()
 
     assert sources == config.source_registry
-    assert sources.keys() >= ACTIVE_SCRAPER_HOSTS
+    assert sources.keys() >= _configured_scraping_hosts()
     for hostname in sources:
         parsed = urlsplit(f"https://{hostname}")
         assert hostname == hostname.lower()
@@ -135,6 +157,8 @@ def test_loader_rejects_invalid_status(tmp_path: Path) -> None:
     [
         "https://example.com",
         "example.com/news",
+        "example.com\\news",
+        "example.com.",
         "example.com:8443",
         "",
         "   ",
@@ -200,17 +224,30 @@ def test_loader_rejects_missing_required_fields(
     [
         {"robots": {"url": None, "browser_checked": False}},
         {"fetch_delay": -0.1},
+        {"method": "none", "status": "allowed"},
+        {"user_agent": "   "},
+        {"unexpected_extra_field": True},
     ],
 )
 def test_loader_rejects_invalid_policy_values(
     tmp_path: Path, field_overrides: dict[str, Any]
 ) -> None:
-    """Reject an invalid robots URL type and a negative fetch delay."""
+    """Reject invalid robots types, negative delays, blank UA, and extra fields."""
     registry_path = _write_yaml(
         tmp_path / "invalid-policy.yaml", _source_document(**field_overrides)
     )
 
     with pytest.raises(ValidationError):
+        load_sources(registry_path)
+
+
+def test_loader_rejects_unsupported_version(tmp_path: Path) -> None:
+    """Reject registry files whose schema version is not 1."""
+    document = _source_document()
+    document["version"] = 2
+    registry_path = _write_yaml(tmp_path / "unsupported-version.yaml", document)
+
+    with pytest.raises(ValidationError, match="version"):
         load_sources(registry_path)
 
 
@@ -363,3 +400,188 @@ def test_robots_parser_429_warns_and_disallows_all(tmp_path: Path, caplog: Any) 
     assert any(record.levelno == logging.WARNING for record in caplog.records)
     assert "429" in caplog.text
     assert not parser.can_fetch("test-agent", "https://example.com/article")
+
+
+def test_source_registry_di_normalizes_keys_and_is_source_allowed(
+    tmp_path: Path,
+) -> None:
+    """Normalize injected registry keys and expose non-raising allowance checks."""
+    scraper = _make_scraper(
+        tmp_path,
+        {
+            "EXAMPLE.COM": _entry("example.com"),
+            "blocked.example": _entry("blocked.example", "forbidden"),
+        },
+    )
+
+    assert scraper.is_source_allowed("https://example.com/news")
+    assert scraper.is_source_allowed("EXAMPLE.COM")
+    assert not scraper.is_source_allowed("https://blocked.example/news")
+    assert not scraper.is_source_allowed("https://unknown.example/news")
+    assert not scraper.is_source_allowed("https://")
+
+
+@patch("analytica_mercator.scraping.base_scraper.time.sleep")
+def test_fetch_html_applies_registry_fetch_delay_and_user_agent(
+    mock_sleep: MagicMock, tmp_path: Path
+) -> None:
+    """Apply per-source ``fetch_delay`` and ``user_agent`` overrides on fetch."""
+    custom_ua = "MERCATOR-SEC/1.0 (contact: analytica@agh.edu.pl)"
+    entry = _entry(
+        "allowed.example",
+        method="api",
+        fetch_delay=2.5,
+        user_agent=custom_ua,
+    )
+    scraper = _MinimalScraper(
+        history_file=str(tmp_path / "history.parquet"),
+        fetch_delay=0.1,
+        source_registry={"allowed.example": entry},
+    )
+
+    def fake_get(url: str, **kwargs: Any) -> MagicMock:
+        if url.endswith("/robots.txt"):
+            return MagicMock(status_code=200, text="User-agent: *\nDisallow:\n")
+        return MagicMock(status_code=200, text="<html>ok</html>", headers={})
+
+    scraper.session.get = MagicMock(side_effect=fake_get)
+
+    body = scraper.fetch_html("https://allowed.example/data")
+
+    assert body == "<html>ok</html>"
+    mock_sleep.assert_called_once_with(2.5)
+    assert scraper.session.get.call_count == 2
+    for call in scraper.session.get.call_args_list:
+        assert call.kwargs["headers"] == {"User-Agent": custom_ua}
+
+
+@patch("analytica_mercator.scraping.base_scraper.time.sleep")
+def test_fetch_html_blocks_cross_host_redirect_to_forbidden_source(
+    mock_sleep: MagicMock, tmp_path: Path
+) -> None:
+    """Reject a 302 redirect to a forbidden host before contacting that host."""
+    scraper = _MinimalScraper(
+        history_file=str(tmp_path / "history.parquet"),
+        fetch_delay=0.0,
+        source_registry={
+            "allowed.example": _entry("allowed.example"),
+            "blocked.example": _entry("blocked.example", "forbidden"),
+        },
+    )
+
+    def fake_get(url: str, **kwargs: Any) -> MagicMock:
+        if url.endswith("/robots.txt"):
+            return MagicMock(status_code=200, text="User-agent: *\nDisallow:\n")
+        if url == "https://allowed.example/start":
+            return MagicMock(
+                status_code=302,
+                text="",
+                headers={"Location": "https://blocked.example/secret"},
+            )
+        raise AssertionError(f"Unexpected request to disallowed URL: {url}")
+
+    scraper.session.get = MagicMock(side_effect=fake_get)
+
+    with pytest.raises(SourceNotAllowedError, match="blocked.example"):
+        scraper.fetch_html("https://allowed.example/start")
+
+    requested = [call.args[0] for call in scraper.session.get.call_args_list]
+    assert "https://blocked.example/secret" not in requested
+
+
+@patch("analytica_mercator.scraping.base_scraper.time.sleep")
+def test_fetch_html_follows_allowed_relative_redirect(
+    mock_sleep: MagicMock, tmp_path: Path
+) -> None:
+    """Follow a relative 301 redirect on the same allowed host."""
+    scraper = _MinimalScraper(
+        history_file=str(tmp_path / "history.parquet"),
+        fetch_delay=0.0,
+        source_registry={"allowed.example": _entry("allowed.example")},
+    )
+
+    def fake_get(url: str, **kwargs: Any) -> MagicMock:
+        if url.endswith("/robots.txt"):
+            return MagicMock(status_code=200, text="User-agent: *\nDisallow:\n")
+        if url == "https://allowed.example/old":
+            return MagicMock(status_code=301, text="", headers={"Location": "/new"})
+        return MagicMock(status_code=200, text="<html>new</html>", headers={})
+
+    scraper.session.get = MagicMock(side_effect=fake_get)
+
+    assert scraper.fetch_html("https://allowed.example/old") == "<html>new</html>"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_fetch_applies_registry_policy_and_blocks_redirect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Enforce registry ``fetch_delay``, ``user_agent``, and redirect blocking async."""
+    custom_ua = "MERCATOR-Async/1.0"
+    scraper = _make_scraper(
+        tmp_path,
+        {
+            "allowed.example": _entry(
+                "allowed.example", fetch_delay=1.5, user_agent=custom_ua
+            ),
+            "blocked.example": _entry("blocked.example", "forbidden"),
+        },
+    )
+    scraper.session.get = MagicMock(
+        return_value=MagicMock(status_code=200, text="User-agent: *\nDisallow:\n")
+    )
+    seen_calls: list[tuple[str, dict[str, Any]]] = []
+
+    class _RedirectResponse:
+        def __init__(self, status: int, headers: dict[str, str], body: str) -> None:
+            self.status = status
+            self.headers = headers
+            self._body = body
+
+        async def __aenter__(self) -> "_RedirectResponse":
+            return self
+
+        async def __aexit__(self, *exc_info: Any) -> None:
+            return None
+
+        def raise_for_status(self) -> None:
+            return None
+
+        async def text(self) -> str:
+            return self._body
+
+    class _FakeSession:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> "_FakeSession":
+            return self
+
+        async def __aexit__(self, *exc_info: Any) -> None:
+            return None
+
+        def get(self, url: str, **kwargs: Any) -> _RedirectResponse:
+            seen_calls.append((url, kwargs))
+            if url.endswith("/redirect"):
+                return _RedirectResponse(
+                    302, {"Location": "https://blocked.example/article"}, ""
+                )
+            return _RedirectResponse(200, {}, "<html>ok</html>")
+
+    monkeypatch.setattr(
+        "analytica_mercator.scraping.base_scraper.aiohttp.ClientSession", _FakeSession
+    )
+
+    with patch(
+        "analytica_mercator.scraping.base_scraper.asyncio.sleep", new=AsyncMock()
+    ) as mock_sleep:
+        results = await scraper.fetch_urls_concurrently(["https://allowed.example/ok"])
+        assert results == [("https://allowed.example/ok", "<html>ok</html>")]
+        mock_sleep.assert_awaited_once_with(1.5)
+        assert seen_calls[0][1]["headers"] == {"User-Agent": custom_ua}
+        assert seen_calls[0][1]["allow_redirects"] is False
+
+        with pytest.raises(SourceNotAllowedError, match="blocked.example"):
+            await scraper.fetch_urls_concurrently(["https://allowed.example/redirect"])
+
+    assert all("blocked.example" not in url for url, _ in seen_calls)
