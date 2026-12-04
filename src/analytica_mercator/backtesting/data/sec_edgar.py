@@ -6,6 +6,7 @@ item codes, and stores them as Parquet for the historical news pipeline.
 
 import logging
 import os
+import time
 from typing import Any
 
 import pandas as pd
@@ -147,3 +148,50 @@ class SecEdgarFetcher:
             }
         )
         return cls(session=session, settings=config.backtesting.sec_edgar)
+
+    def _wait_for_rate_limit(self) -> None:
+        """Sleep so consecutive requests are at least ``_min_interval`` apart."""
+        time_passed = time.monotonic() - self._last_request_at
+        if time_passed < self._min_interval:
+            sleep_time = self._min_interval - time_passed
+            time.sleep(sleep_time)
+        self._last_request_at = time.monotonic()
+
+    def _get_json(self, url: str) -> dict[str, Any]:
+        """GET ``url`` within the rate limit and return the decoded JSON body.
+
+        Retries HTTP 429, 5xx and network errors with exponential backoff
+        (``2 ** attempt`` seconds) up to ``settings.max_retries`` times.
+
+        Args:
+            url: Fully formatted SEC endpoint URL.
+
+        Returns:
+            Parsed JSON response body.
+
+        Raises:
+            requests.HTTPError: On non-retryable 4xx responses (e.g. 404).
+            RuntimeError: If all retries are exhausted.
+        """
+        for attempt in range(1, self.settings.max_retries + 1):
+            self._wait_for_rate_limit()
+            try:
+                response = self.session.get(url, timeout=self.settings.request_timeout)
+            except requests.RequestException as error:
+                logger.warning(f"SEC request failed ({error}); retry {attempt}: {url}")
+                time.sleep(2**attempt)
+                continue
+
+            if response.status_code == 429 or response.status_code >= 500:
+                logger.warning(
+                    f"SEC returned {response.status_code}; retry {attempt}: {url}"
+                )
+                time.sleep(2**attempt)
+                continue
+
+            response.raise_for_status()
+            return response.json()
+
+        raise RuntimeError(
+            f"SEC request failed after {self.settings.max_retries} attempts: {url}"
+        )
