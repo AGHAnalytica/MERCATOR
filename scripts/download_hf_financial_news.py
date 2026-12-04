@@ -152,7 +152,7 @@ def write_articles(records: Iterable[dict[str, object]], output: Path) -> None:
                     last_report = now
 
                 article = normalize_record(record)
-                # Tu zostaje reszta obecnej pętli.
+
                 if not inserted.rowcount:
                     duplicates += 1
                     continue
