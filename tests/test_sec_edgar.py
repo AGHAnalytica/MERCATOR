@@ -510,3 +510,28 @@ def test_run_skips_filings_whose_documents_fail(monkeypatch, tmp_path):
     )
 
     assert written == 1
+
+
+def test_html_to_text_strips_xbrl_header_and_sgml_wrapper():
+    """Drop hidden inline XBRL and SGML exhibit headers; decode HTML entities."""
+    inline_xbrl = (
+        "<?xml version='1.0' encoding='ASCII'?>\n<html><body>"
+        '<div style="display:none"><ix:header><ix:hidden>us-gaap:CommonStockMember'
+        "</ix:hidden></ix:header></div>"
+        "<p>Item 2.02 Results of Operations and Financial Condition.</p>"
+        "</body></html>"
+    )
+    sgml_exhibit = (
+        "<DOCUMENT>\n<TYPE>EX-99.1\n<SEQUENCE>2\n<TEXT>\n<html><body>"
+        "<p>Revenue&#160;of $94.9&#160;billion, up 6&#160;percent.</p>"
+        "</body></html>"
+    )
+
+    primary_text = sec_edgar._html_to_text(inline_xbrl)
+    exhibit_text = sec_edgar._html_to_text(sgml_exhibit)
+
+    assert "us-gaap" not in primary_text
+    assert "Item 2.02" in primary_text
+    assert "EX-99.1" not in exhibit_text
+    assert "&#160;" not in exhibit_text
+    assert "$94.9" in exhibit_text

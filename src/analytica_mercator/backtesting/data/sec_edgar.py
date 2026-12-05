@@ -5,6 +5,7 @@ item codes, downloads the filing text (primary document plus Exhibit 99 press
 releases), and stores it as Hive-partitioned Parquet in the historical news schema.
 """
 
+import html
 import logging
 import os
 import re
@@ -22,6 +23,7 @@ from analytica_mercator.config._backtesting import SecEdgarConfig
 from analytica_mercator.preprocessing.clean_data import (
     clean_html_content,
     generate_doc_hash,
+    normalize_plain_text,
     strip_html_fragments,
 )
 
@@ -48,6 +50,8 @@ ITEM_TITLES = {
 }
 EXHIBIT_99_PATTERN = re.compile(r"ex(?:hibit)?[-_]?99", re.IGNORECASE)
 HTML_SUFFIXES = (".htm", ".html")
+HTML_START_PATTERN = re.compile(r"<html[\s>]", re.IGNORECASE)
+IX_HEADER_PATTERN = re.compile(r"<ix:header>.*?</ix:header>", re.IGNORECASE | re.DOTALL)
 
 
 def _build_user_agent() -> str:
@@ -196,11 +200,30 @@ def _select_exhibit_99_documents(
     )
 
 
+def _prepare_filing_html(raw_html: str) -> str:
+    """Strip EDGAR wrappers that break HTML parsing or leak machine-readable data.
+
+    Drops everything before the first ``<html`` tag (XML declarations and SGML
+    ``<DOCUMENT>``/``<TYPE>`` headers on exhibits) and removes hidden inline XBRL
+    ``<ix:header>`` blocks, whose contexts would otherwise appear as text.
+
+    Args:
+        raw_html: Raw EDGAR document markup.
+
+    Returns:
+        Plain HTML document ready for text extraction.
+    """
+    html_start = HTML_START_PATTERN.search(raw_html)
+    document = raw_html[html_start.start() :] if html_start else raw_html
+    return IX_HEADER_PATTERN.sub("", document)
+
+
 def _html_to_text(raw_html: str) -> str:
     """Convert filing HTML to plain text, falling back to tag stripping.
 
     Trafilatura targets article layouts and may return nothing for table-heavy
-    filings; the regex stripper then keeps the full document text.
+    filings; the regex stripper then keeps the full document text with HTML
+    entities (e.g. ``&#160;``) decoded.
 
     Args:
         raw_html: Raw HTML of an EDGAR document.
@@ -208,7 +231,10 @@ def _html_to_text(raw_html: str) -> str:
     Returns:
         Normalized plain text, or ``""`` for empty input.
     """
-    return clean_html_content(raw_html) or strip_html_fragments(raw_html)
+    document = _prepare_filing_html(raw_html)
+    return clean_html_content(document) or normalize_plain_text(
+        html.unescape(strip_html_fragments(document))
+    )
 
 
 def _build_news_title(ticker: str, items: str) -> str:
