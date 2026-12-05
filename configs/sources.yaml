@@ -1,5 +1,6 @@
 # Publisher credibility weights (0-1) scaling article impact in severity models.
 sources:
+  "SEC EDGAR": 1.0
   "Bloomberg": 1.0
   "Reuters": 0.95
   "Wall Street Journal": 0.9

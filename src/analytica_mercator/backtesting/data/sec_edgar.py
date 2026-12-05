@@ -1,12 +1,16 @@
 """Fetch SEC EDGAR Form 8-K material-event filings for historical backtesting.
 
 Queries the EDGAR submissions API per company, keeps 8-K filings with configured
-item codes, and stores them as Parquet for the historical news pipeline.
+item codes, downloads the filing text (primary document plus Exhibit 99 press
+releases), and stores it as Hive-partitioned Parquet in the historical news schema.
 """
 
 import logging
 import os
+import re
 import time
+import uuid
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -15,8 +19,16 @@ from dotenv import load_dotenv
 
 from analytica_mercator.config import config
 from analytica_mercator.config._backtesting import SecEdgarConfig
+from analytica_mercator.preprocessing.clean_data import (
+    clean_html_content,
+    generate_doc_hash,
+    strip_html_fragments,
+)
 
 logger = logging.getLogger(__name__)
+
+PROVIDER = "sec_edgar"
+SOURCE_NAME = "SEC EDGAR"
 
 FILING_COLUMNS = [
     "cik",
@@ -26,6 +38,16 @@ FILING_COLUMNS = [
     "filing_date",
     "primary_document",
 ]
+NEWS_COLUMNS = ["doc_hash", "provider", "source", "url", "date", "title", "content"]
+
+ITEM_TITLES = {
+    "1.01": "Entry into a Material Definitive Agreement",
+    "1.02": "Termination of a Material Definitive Agreement",
+    "2.02": "Results of Operations and Financial Condition",
+    "4.02": "Non-Reliance on Previously Issued Financial Statements",
+}
+EXHIBIT_99_PATTERN = re.compile(r"ex(?:hibit)?[-_]?99", re.IGNORECASE)
+HTML_SUFFIXES = (".htm", ".html")
 
 
 def _build_user_agent() -> str:
@@ -38,7 +60,6 @@ def _build_user_agent() -> str:
     Raises:
         ValueError: If ``SEC_USER_AGENT`` is missing or blank.
     """
-
     load_dotenv()
     user_agent = os.getenv("SEC_USER_AGENT", "").strip()
     if not user_agent:
@@ -60,7 +81,6 @@ def _parse_ticker_cik_map(payload: dict[str, Any]) -> dict[str, str]:
         Mapping of uppercase ticker to 10-digit zero-padded CIK string,
         e.g. ``{"AAPL": "0000320193"}``.
     """
-
     return {
         str(row["ticker"]).upper(): str(row["cik_str"]).zfill(10)
         for row in payload.values()
@@ -83,7 +103,6 @@ def _filter_8k_filings(
         ``accession_number``, ``items``, ``acceptance_datetime`` (UTC),
         ``filing_date``, ``primary_document``. Amendments (``8-K/A``) are excluded.
     """
-
     filings = pd.DataFrame(submissions["filings"]["recent"])
     filings = filings[filings["form"] == "8-K"]
 
@@ -131,6 +150,148 @@ def _select_archive_pages(submissions: dict[str, Any], start_date: str) -> list[
         if page["filingTo"] >= start_date:
             names.append(page["name"])
     return names
+
+
+def _build_document_url(
+    template: str, cik: str, accession_number: str, document: str
+) -> str:
+    """Format the EDGAR Archives URL of a file inside a filing folder.
+
+    Args:
+        template: ``archives_url`` with ``{cik}``, ``{accession}``, ``{document}``.
+        cik: Zero-padded CIK, e.g. ``"0000320193"``.
+        accession_number: Dashed accession, e.g. ``"0000320193-24-000120"``.
+        document: Filename inside the filing folder, e.g. ``"aapl-20241031.htm"``
+            or ``"index.json"``.
+
+    Returns:
+        Absolute URL with the CIK unpadded and the accession number undashed.
+    """
+    return template.format(
+        cik=str(int(cik)),
+        accession=accession_number.replace("-", ""),
+        document=document,
+    )
+
+
+def _select_exhibit_99_documents(
+    filing_index: dict[str, Any], primary_document: str
+) -> list[str]:
+    """Pick Exhibit 99 HTML files (press releases) from a filing ``index.json``.
+
+    Args:
+        filing_index: Parsed ``index.json`` with ``directory.item`` file entries.
+        primary_document: Primary 8-K filename, excluded from the result.
+
+    Returns:
+        Sorted Exhibit 99 filenames, e.g. ``["aapl-20241031xex991.htm"]``.
+    """
+    names = [item["name"] for item in filing_index["directory"].get("item", [])]
+    return sorted(
+        name
+        for name in names
+        if name != primary_document
+        and name.lower().endswith(HTML_SUFFIXES)
+        and EXHIBIT_99_PATTERN.search(name)
+    )
+
+
+def _html_to_text(raw_html: str) -> str:
+    """Convert filing HTML to plain text, falling back to tag stripping.
+
+    Trafilatura targets article layouts and may return nothing for table-heavy
+    filings; the regex stripper then keeps the full document text.
+
+    Args:
+        raw_html: Raw HTML of an EDGAR document.
+
+    Returns:
+        Normalized plain text, or ``""`` for empty input.
+    """
+    return clean_html_content(raw_html) or strip_html_fragments(raw_html)
+
+
+def _build_news_title(ticker: str, items: str) -> str:
+    """Build a headline naming the ticker and the target 8-K items it reports.
+
+    Args:
+        ticker: Instrument ticker, e.g. ``"AAPL"``.
+        items: Comma-separated 8-K item codes, e.g. ``"2.02,9.01"``.
+
+    Returns:
+        Headline such as
+        ``"AAPL Form 8-K: Item 2.02 Results of Operations and Financial Condition"``;
+        item codes without a known title (e.g. ``9.01``) are omitted.
+    """
+    described = [
+        f"Item {code} {ITEM_TITLES[code]}"
+        for code in items.split(",")
+        if code in ITEM_TITLES
+    ]
+    return f"{ticker} Form 8-K: {'; '.join(described)}"
+
+
+def _to_news_records(filings: pd.DataFrame) -> pd.DataFrame:
+    """Map filings with downloaded text to the historical news schema.
+
+    ``date`` is the EDGAR acceptance timestamp (when the filing became public),
+    so replayed backtests never see an event before the market could.
+
+    Args:
+        filings: Rows with ``ticker``, :data:`FILING_COLUMNS`, ``url`` and
+            ``content``; rows with empty content are dropped.
+
+    Returns:
+        DataFrame with :data:`NEWS_COLUMNS`.
+    """
+    news = filings[filings["content"].str.len() > 0].copy()
+    news["doc_hash"] = news["content"].map(generate_doc_hash)
+    news["provider"] = PROVIDER
+    news["source"] = SOURCE_NAME
+    news["date"] = news["acceptance_datetime"]
+    news["title"] = [
+        _build_news_title(ticker, items)
+        for ticker, items in zip(news["ticker"], news["items"], strict=True)
+    ]
+    return news[NEWS_COLUMNS].reset_index(drop=True)
+
+
+def _write_partitioned(news: pd.DataFrame, output_dir: Path) -> None:
+    """Append news rows as ``year=YYYY/month=M`` Parquet files under ``output_dir``.
+
+    Uses the same layout as the Alpaca fetcher, with unique filenames so repeated
+    runs never overwrite earlier batches.
+
+    Args:
+        news: DataFrame with :data:`NEWS_COLUMNS`.
+        output_dir: Provider root directory, e.g. ``news/raw/sec_edgar``.
+    """
+    if news.empty:
+        return
+    dates = pd.to_datetime(news["date"], utc=True)
+    for (year, month), group in news.groupby([dates.dt.year, dates.dt.month]):
+        partition_dir = output_dir / f"year={year}" / f"month={month}"
+        partition_dir.mkdir(parents=True, exist_ok=True)
+        file_path = partition_dir / f"batch_{uuid.uuid4().hex[:8]}.parquet"
+        group.to_parquet(file_path, index=False, engine="pyarrow")
+
+
+def _load_written_urls(output_dir: Path) -> set[str]:
+    """Return document URLs already stored under ``output_dir`` for resumable runs.
+
+    Args:
+        output_dir: Provider root directory with partitioned Parquet files.
+
+    Returns:
+        Set of stored ``url`` values; empty if nothing was written yet.
+    """
+    files = sorted(output_dir.rglob("*.parquet")) if output_dir.exists() else []
+    if not files:
+        return set()
+    urls = pd.concat(
+        [pd.read_parquet(path, columns=["url"]) for path in files], ignore_index=True
+    )
+    return set(urls["url"].astype(str))
 
 
 class SecEdgarFetcher:
@@ -229,7 +390,8 @@ class SecEdgarFetcher:
         """Download SEC ``company_tickers.json`` and map tickers to padded CIKs.
 
         Returns:
-            Mapping of uppercase ticker to 10-digit CIK, e.g.``{"AAPL": "0000320193"}``.
+            Mapping of uppercase ticker to 10-digit CIK, e.g.
+            ``{"AAPL": "0000320193"}``.
         """
         payload = self._get_json(self.settings.tickers_url)
         return _parse_ticker_cik_map(payload)
@@ -267,7 +429,9 @@ class SecEdgarFetcher:
         )
         return combined
 
-    def fetch_filings(self, tickers: list[str]) -> pd.DataFrame:
+    def fetch_filings(
+        self, tickers: list[str], start_date: str | None = None
+    ) -> pd.DataFrame:
         """Fetch target 8-K filings for each ticker and combine them into one frame.
 
         Tickers are matched to SEC CIKs with dots replaced by dashes
@@ -275,6 +439,8 @@ class SecEdgarFetcher:
 
         Args:
             tickers: Instrument tickers, e.g. from the backtest universe.
+            start_date: Earliest needed filing date passed to
+                :meth:`fetch_company_filings`.
 
         Returns:
             DataFrame with ``ticker`` followed by :data:`FILING_COLUMNS`.
@@ -287,7 +453,7 @@ class SecEdgarFetcher:
             if cik is None:
                 logger.warning(f"No SEC CIK for ticker {ticker}; skipping.")
                 continue
-            filings = self.fetch_company_filings(cik)
+            filings = self.fetch_company_filings(cik, start_date=start_date)
             filings["ticker"] = ticker
             frames.append(filings)
 
@@ -295,3 +461,125 @@ class SecEdgarFetcher:
             return pd.DataFrame(columns=["ticker", *FILING_COLUMNS])
         combined = pd.concat(frames, ignore_index=True)
         return combined[["ticker", *FILING_COLUMNS]]
+
+    def fetch_filing_text(
+        self, cik: str, accession_number: str, primary_document: str
+    ) -> str:
+        """Download a filing's primary document and Exhibit 99 press releases.
+
+        Earnings 8-Ks (Item 2.02) carry the actual numbers in Exhibit 99.1, so the
+        exhibits are appended after the primary document text. A missing
+        ``index.json`` only drops the exhibits, not the filing.
+
+        Args:
+            cik: 10-digit zero-padded company CIK.
+            accession_number: Dashed accession number of the filing.
+            primary_document: Primary 8-K filename from the submissions API.
+
+        Returns:
+            Plain text of the primary document followed by its Exhibit 99 files.
+        """
+        template = self.settings.archives_url
+        primary_url = _build_document_url(
+            template, cik, accession_number, primary_document
+        )
+        texts = [_html_to_text(self._get(primary_url).text)]
+
+        index_url = _build_document_url(template, cik, accession_number, "index.json")
+        try:
+            filing_index = self._get_json(index_url)
+        except requests.HTTPError as error:
+            logger.warning(f"No filing index for {accession_number}: {error}")
+            filing_index = {"directory": {"item": []}}
+
+        for exhibit in _select_exhibit_99_documents(filing_index, primary_document):
+            exhibit_url = _build_document_url(template, cik, accession_number, exhibit)
+            texts.append(_html_to_text(self._get(exhibit_url).text))
+
+        return "\n\n".join(text for text in texts if text)
+
+    def run(
+        self,
+        tickers: list[str],
+        start_date: str | None = None,
+        end_date: str | None = None,
+        output_dir: Path | None = None,
+    ) -> int:
+        """Download target 8-K filings with text and append them as partitioned news.
+
+        Filings already stored under ``output_dir`` (matched by document URL) are
+        skipped, so an interrupted run resumes where it stopped. Text is written
+        every ``settings.batch_flush_size`` filings; a filing whose documents keep
+        failing is logged and skipped.
+
+        Args:
+            tickers: Instrument tickers to cover.
+            start_date: Inclusive ``YYYY-MM-DD`` lower bound on acceptance time;
+                defaults to ``config.backtesting.timeframe.start_date``.
+            end_date: Inclusive ``YYYY-MM-DD`` upper bound on acceptance date;
+                defaults to ``config.backtesting.timeframe.end_date``.
+            output_dir: Destination root; defaults to
+                ``config.paths.historical.raw_news_dir("sec_edgar")``.
+
+        Returns:
+            Number of news records written in this run.
+        """
+        start = start_date or config.backtesting.timeframe.start_date
+        end = end_date or config.backtesting.timeframe.end_date
+        destination = output_dir or config.paths.historical.raw_news_dir(PROVIDER)
+
+        filings = self.fetch_filings(tickers, start_date=start)
+        accepted = filings["acceptance_datetime"]
+        in_window = (accepted >= pd.Timestamp(start, tz="UTC")) & (
+            accepted < pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1)
+        )
+        filings = filings[in_window].copy()
+        filings["url"] = [
+            _build_document_url(self.settings.archives_url, cik, accession, document)
+            for cik, accession, document in zip(
+                filings["cik"],
+                filings["accession_number"],
+                filings["primary_document"],
+                strict=True,
+            )
+        ]
+        filings = filings[~filings["url"].isin(_load_written_urls(destination))]
+        logger.info(f"{len(filings)} SEC 8-K filings to download ({start} to {end}).")
+
+        written = 0
+        batch: list[dict[str, Any]] = []
+        for filing in filings.to_dict(orient="records"):
+            try:
+                filing["content"] = self.fetch_filing_text(
+                    filing["cik"],
+                    filing["accession_number"],
+                    filing["primary_document"],
+                )
+            except (requests.HTTPError, RuntimeError) as error:
+                logger.warning(f"Skipping filing {filing['url']}: {error}")
+                continue
+            batch.append(filing)
+            if len(batch) >= self.settings.batch_flush_size:
+                written += self._flush(batch, destination)
+        written += self._flush(batch, destination)
+
+        logger.info(f"Wrote {written} SEC 8-K news records to {destination}.")
+        return written
+
+    @staticmethod
+    def _flush(batch: list[dict[str, Any]], destination: Path) -> int:
+        """Convert buffered filings to news records, write them, and clear the batch.
+
+        Args:
+            batch: Filing dicts with ``content``; emptied in place.
+            destination: Provider root directory for partitioned Parquet.
+
+        Returns:
+            Number of news records written.
+        """
+        if not batch:
+            return 0
+        news = _to_news_records(pd.DataFrame.from_records(batch))
+        _write_partitioned(news, destination)
+        batch.clear()
+        return len(news)

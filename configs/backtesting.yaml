@@ -48,6 +48,8 @@ backtesting:
     submissions_url: "https://data.sec.gov/submissions/CIK{cik}.json"
     # Older filings pages listed in `filings.files`; {name} is the page filename
     submissions_file_url: "https://data.sec.gov/submissions/{name}"
+    # Filing documents and index.json; {cik} without zeros, {accession} without dashes
+    archives_url: "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{document}"
     tickers_url: "https://www.sec.gov/files/company_tickers.json"   # Official ticker -> CIK mapping
     max_requests_per_second: 10.0     # SEC fair-access limit (max 10 req/s, enforced by validation)
     request_timeout: 30               # HTTP socket timeout in seconds
@@ -55,6 +57,7 @@ backtesting:
     # Form 8-K items to keep: 1.01 Material Agreement, 1.02 Termination of Agreement,
     # 2.02 Results of Operations, 4.02 Non-Reliance on Financial Statements
     target_items: ["1.01", "1.02", "2.02", "4.02"]
+    batch_flush_size: 200             # Filings with downloaded text buffered before each Parquet write
 
   # ----------------------------------------------------------------------------
   # 5. Xfinlink Point-in-Time Dataset (XfinlinkConfig)

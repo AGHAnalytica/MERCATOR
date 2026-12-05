@@ -1,7 +1,8 @@
-"""Tests for SEC EDGAR 8-K parsing helpers and SecEdgarFetcher HTTP retries."""
+"""Tests for the SEC EDGAR 8-K fetcher: parsing, HTTP retries, text, and storage."""
 
 from unittest.mock import MagicMock
 
+import pandas as pd
 import pytest
 import requests
 
@@ -206,7 +207,7 @@ def _stub_fetcher(monkeypatch) -> tuple[sec_edgar.SecEdgarFetcher, MagicMock]:
         MagicMock(return_value={"AAPL": "0000320193", "BRK-B": "0001067983"}),
     )
     company_filings = MagicMock(
-        side_effect=lambda cik: sec_edgar._filter_8k_filings(
+        side_effect=lambda cik, start_date=None: sec_edgar._filter_8k_filings(
             _make_submissions(cik, [_make_filing(f"acc-{cik}", "8-K", "2.02")]),
             TARGET_ITEMS,
         )
@@ -311,3 +312,201 @@ def test_fetch_company_filings_keeps_utc_dtype_with_empty_archive_page(monkeypat
 
     assert result["accession_number"].tolist() == ["recent-earnings"]
     assert str(result["acceptance_datetime"].dt.tz) == "UTC"
+
+
+def test_build_document_url_unpads_cik_and_strips_accession_dashes():
+    """Format Archives URLs with an unpadded CIK and an undashed accession number."""
+    url = sec_edgar._build_document_url(
+        config.backtesting.sec_edgar.archives_url,
+        "0000320193",
+        "0000320193-24-000120",
+        "aapl-20241031.htm",
+    )
+
+    assert url == (
+        "https://www.sec.gov/Archives/edgar/data/320193/000032019324000120/"
+        "aapl-20241031.htm"
+    )
+
+
+def test_select_exhibit_99_documents_picks_press_release_html():
+    """Keep Exhibit 99 HTML files; drop the primary document and other exhibits."""
+    filing_index = {
+        "directory": {
+            "item": [
+                {"name": "aapl-20241031.htm"},
+                {"name": "aapl-20241031xex991.htm"},
+                {"name": "ex99-2.html"},
+                {"name": "ex101.htm"},
+                {"name": "ex991.jpg"},
+                {"name": "0000320193-24-000120-index.html"},
+            ]
+        }
+    }
+
+    assert sec_edgar._select_exhibit_99_documents(
+        filing_index, "aapl-20241031.htm"
+    ) == ["aapl-20241031xex991.htm", "ex99-2.html"]
+
+
+def test_build_news_title_lists_only_known_target_items():
+    """Name the ticker and known target items; omit exhibit-only item 9.01."""
+    assert sec_edgar._build_news_title("AAPL", "2.02,9.01") == (
+        "AAPL Form 8-K: Item 2.02 Results of Operations and Financial Condition"
+    )
+
+
+def test_to_news_records_maps_schema_and_drops_empty_content():
+    """Map filings to the news schema with acceptance time as date; drop no-text."""
+    accepted = pd.Timestamp("2024-10-31 16:30:42", tz="UTC")
+    filings = pd.DataFrame(
+        [
+            {
+                "ticker": "AAPL",
+                "cik": "0000320193",
+                "accession_number": "acc-1",
+                "items": "2.02",
+                "acceptance_datetime": accepted,
+                "filing_date": "2024-10-31",
+                "primary_document": "d.htm",
+                "url": "https://www.sec.gov/doc.htm",
+                "content": "Apple reported record quarterly revenue.",
+            },
+            {
+                "ticker": "AAPL",
+                "cik": "0000320193",
+                "accession_number": "acc-2",
+                "items": "1.01",
+                "acceptance_datetime": accepted,
+                "filing_date": "2024-10-31",
+                "primary_document": "e.htm",
+                "url": "https://www.sec.gov/empty.htm",
+                "content": "",
+            },
+        ]
+    )
+
+    news = sec_edgar._to_news_records(filings)
+
+    assert list(news.columns) == sec_edgar.NEWS_COLUMNS
+    assert news["url"].tolist() == ["https://www.sec.gov/doc.htm"]
+    assert news.loc[0, "provider"] == "sec_edgar"
+    assert news.loc[0, "source"] == "SEC EDGAR"
+    assert news.loc[0, "date"] == accepted
+    assert len(news.loc[0, "doc_hash"]) == 64
+
+
+def test_fetch_filing_text_appends_exhibit_99_and_survives_missing_index(
+    monkeypatch,
+):
+    """Join primary and Exhibit 99 text; keep the primary text without an index."""
+    archive = "https://www.sec.gov/Archives/edgar/data/320193/000032019324000120/"
+    documents = {
+        archive + "d.htm": "<html><body><p>Item 2.02 filed.</p></body></html>",
+        archive + "ex991.htm": "<html><body><p>Revenue grew 6%.</p></body></html>",
+    }
+    fetcher = _make_fetcher(MagicMock())
+    monkeypatch.setattr(fetcher, "_get", lambda url: MagicMock(text=documents[url]))
+    monkeypatch.setattr(
+        fetcher,
+        "_get_json",
+        lambda url: {"directory": {"item": [{"name": "d.htm"}, {"name": "ex991.htm"}]}},
+    )
+
+    text = fetcher.fetch_filing_text("0000320193", "0000320193-24-000120", "d.htm")
+
+    assert "Item 2.02 filed." in text
+    assert text.index("Item 2.02") < text.index("Revenue grew 6%.")
+
+    def missing_index(url: str) -> dict:
+        """Raise a 404 for the filing index."""
+        raise requests.HTTPError("404")
+
+    monkeypatch.setattr(fetcher, "_get_json", missing_index)
+
+    text = fetcher.fetch_filing_text("0000320193", "0000320193-24-000120", "d.htm")
+
+    assert "Item 2.02 filed." in text
+    assert "Revenue" not in text
+
+
+def _stub_run_fetcher(monkeypatch) -> sec_edgar.SecEdgarFetcher:
+    """Build a fetcher with three AAPL filings (one outside 2024) and fake text.
+
+    Returns:
+        Fetcher whose ``fetch_filings`` and ``fetch_filing_text`` are stubbed.
+    """
+    filings = pd.DataFrame(
+        [
+            {
+                "ticker": "AAPL",
+                "cik": "0000320193",
+                "accession_number": accession,
+                "items": "2.02",
+                "acceptance_datetime": pd.Timestamp(accepted, tz="UTC"),
+                "filing_date": accepted[:10],
+                "primary_document": f"{accession}.htm",
+            }
+            for accession, accepted in [
+                ("0000320193-23-000001", "2023-12-31 23:00:00"),
+                ("0000320193-24-000001", "2024-02-01 21:00:00"),
+                ("0000320193-24-000002", "2024-12-31 22:30:00"),
+            ]
+        ]
+    )
+    fetcher = _make_fetcher(MagicMock())
+    monkeypatch.setattr(
+        fetcher, "fetch_filings", lambda tickers, start_date=None: filings.copy()
+    )
+    monkeypatch.setattr(
+        fetcher,
+        "fetch_filing_text",
+        lambda cik, accession, document: f"Quarterly results for {accession}.",
+    )
+    return fetcher
+
+
+def test_run_writes_window_filings_and_resumes_without_duplicates(
+    monkeypatch, tmp_path
+):
+    """Write only in-window filings as partitioned news; a rerun adds nothing."""
+    fetcher = _stub_run_fetcher(monkeypatch)
+
+    written = fetcher.run(
+        ["AAPL"], start_date="2024-01-01", end_date="2024-12-31", output_dir=tmp_path
+    )
+
+    stored = pd.read_parquet(tmp_path)
+    assert written == 2
+    assert sorted(stored["title"].unique()) == [
+        "AAPL Form 8-K: Item 2.02 Results of Operations and Financial Condition"
+    ]
+    assert stored["provider"].unique().tolist() == ["sec_edgar"]
+    assert (tmp_path / "year=2024" / "month=2").exists()
+    assert (tmp_path / "year=2024" / "month=12").exists()
+
+    rerun = fetcher.run(
+        ["AAPL"], start_date="2024-01-01", end_date="2024-12-31", output_dir=tmp_path
+    )
+
+    assert rerun == 0
+    assert len(pd.read_parquet(tmp_path)) == 2
+
+
+def test_run_skips_filings_whose_documents_fail(monkeypatch, tmp_path):
+    """Log and skip a filing whose text download fails; write the others."""
+    fetcher = _stub_run_fetcher(monkeypatch)
+
+    def flaky_text(cik: str, accession: str, document: str) -> str:
+        """Fail for one accession number, succeed for the rest."""
+        if accession == "0000320193-24-000001":
+            raise RuntimeError("SEC request failed")
+        return f"Quarterly results for {accession}."
+
+    monkeypatch.setattr(fetcher, "fetch_filing_text", flaky_text)
+
+    written = fetcher.run(
+        ["AAPL"], start_date="2024-01-01", end_date="2024-12-31", output_dir=tmp_path
+    )
+
+    assert written == 1

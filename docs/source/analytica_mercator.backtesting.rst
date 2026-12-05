@@ -28,6 +28,14 @@ analytica\_mercator.backtesting.data.price\_fetcher module
    :show-inheritance:
    :undoc-members:
 
+analytica\_mercator.backtesting.data.sec\_edgar module
+------------------------------------------------------
+
+.. automodule:: analytica_mercator.backtesting.data.sec_edgar
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 analytica\_mercator.backtesting.data.xfinlink\_client module
 ------------------------------------------------------------
 
