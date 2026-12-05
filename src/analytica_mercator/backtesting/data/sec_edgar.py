@@ -175,17 +175,17 @@ class SecEdgarFetcher:
             time.sleep(sleep_time)
         self._last_request_at = time.monotonic()
 
-    def _get_json(self, url: str) -> dict[str, Any]:
-        """GET ``url`` within the rate limit and return the decoded JSON body.
+    def _get(self, url: str) -> requests.Response:
+        """GET ``url`` within the rate limit, retrying transient failures.
 
         Retries HTTP 429, 5xx and network errors with exponential backoff
         (``2 ** attempt`` seconds) up to ``settings.max_retries`` times.
 
         Args:
-            url: Fully formatted SEC endpoint URL.
+            url: Fully formatted SEC URL (JSON API or Archives document).
 
         Returns:
-            Parsed JSON response body.
+            Successful HTTP response.
 
         Raises:
             requests.HTTPError: On non-retryable 4xx responses (e.g. 404).
@@ -208,11 +208,22 @@ class SecEdgarFetcher:
                 continue
 
             response.raise_for_status()
-            return response.json()
+            return response
 
         raise RuntimeError(
             f"SEC request failed after {self.settings.max_retries} attempts: {url}"
         )
+
+    def _get_json(self, url: str) -> dict[str, Any]:
+        """GET ``url`` via :meth:`_get` and return the decoded JSON body.
+
+        Args:
+            url: Fully formatted SEC JSON endpoint URL.
+
+        Returns:
+            Parsed JSON response body.
+        """
+        return self._get(url).json()
 
     def fetch_ticker_cik_map(self) -> dict[str, str]:
         """Download SEC ``company_tickers.json`` and map tickers to padded CIKs.
