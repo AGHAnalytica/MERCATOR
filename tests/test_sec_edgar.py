@@ -254,3 +254,60 @@ def test_select_archive_pages_keeps_pages_reaching_start_date():
         "boundary.json",
     ]
     assert sec_edgar._select_archive_pages({"filings": {}}, "2020-01-01") == []
+
+
+def _stub_archive_fetcher(
+    monkeypatch, archive_filing: dict[str, str]
+) -> tuple[sec_edgar.SecEdgarFetcher, MagicMock]:
+    """Build a fetcher whose SEC responses hold one recent 8-K and two archive pages.
+
+    The ``2021`` page holds ``archive_filing``; the ``2012`` page ends before the
+    backtest window and must never be requested.
+
+    Returns:
+        The fetcher and the ``_get_json`` mock for call assertions.
+    """
+    submissions = _make_submissions(
+        "320193", [_make_filing("recent-earnings", "8-K", "2.02")]
+    )
+    submissions["filings"]["files"] = [
+        {"name": "page-2021.json", "filingTo": "2021-06-30"},
+        {"name": "page-2012.json", "filingTo": "2012-12-31"},
+    ]
+    pages = {
+        "https://data.sec.gov/submissions/CIK0000320193.json": submissions,
+        "https://data.sec.gov/submissions/page-2021.json": _make_submissions(
+            "320193", [archive_filing]
+        )["filings"]["recent"],
+    }
+    fetcher = _make_fetcher(MagicMock())
+    get_json = MagicMock(side_effect=lambda url: pages[url])
+    monkeypatch.setattr(fetcher, "_get_json", get_json)
+    return fetcher, get_json
+
+
+def test_fetch_company_filings_includes_overlapping_archive_pages(monkeypatch):
+    """Fetch only archive pages reaching start_date and merge their 8-K filings."""
+    fetcher, get_json = _stub_archive_fetcher(
+        monkeypatch, _make_filing("archived-agreement", "8-K", "1.01")
+    )
+
+    result = fetcher.fetch_company_filings("0000320193", start_date="2020-01-01")
+
+    assert result["accession_number"].tolist() == [
+        "recent-earnings",
+        "archived-agreement",
+    ]
+    assert get_json.call_count == 2
+
+
+def test_fetch_company_filings_keeps_utc_dtype_with_empty_archive_page(monkeypatch):
+    """Keep UTC acceptance timestamps when an archive page has no matching 8-K."""
+    fetcher, _ = _stub_archive_fetcher(
+        monkeypatch, _make_filing("archived-annual", "10-K", "")
+    )
+
+    result = fetcher.fetch_company_filings("0000320193", start_date="2020-01-01")
+
+    assert result["accession_number"].tolist() == ["recent-earnings"]
+    assert str(result["acceptance_datetime"].dt.tz) == "UTC"

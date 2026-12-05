@@ -223,18 +223,38 @@ class SecEdgarFetcher:
         payload = self._get_json(self.settings.tickers_url)
         return _parse_ticker_cik_map(payload)
 
-    def fetch_company_filings(self, cik: str) -> pd.DataFrame:
-        """Download one company's EDGAR submissions and keep target 8-K filings.
+    def fetch_company_filings(
+        self, cik: str, start_date: str | None = None
+    ) -> pd.DataFrame:
+        """Download one company's 8-K filings, including archive pages since a date.
+
+        Reads ``filings.recent`` plus every ``filings.files`` page whose
+        ``filingTo`` reaches ``start_date``, so long backtests are not cut off at
+        the ~1000 most recent filings.
 
         Args:
             cik: 10-digit zero-padded company CIK.
+            start_date: Earliest needed filing date (``YYYY-MM-DD``); defaults to
+                ``config.backtesting.timeframe.start_date``.
 
         Returns:
             DataFrame with :data:`FILING_COLUMNS`, one row per matching 8-K.
         """
         url = self.settings.submissions_url.format(cik=cik)
         submissions = self._get_json(url)
-        return _filter_8k_filings(submissions, self.settings.target_items)
+        start = start_date or config.backtesting.timeframe.start_date
+        frames = [_filter_8k_filings(submissions, self.settings.target_items)]
+        for name in _select_archive_pages(submissions, start):
+            url = self.settings.submissions_file_url.format(name=name)
+            page = self._get_json(url)
+            archived = {"cik": submissions["cik"], "filings": {"recent": page}}
+            frames.append(_filter_8k_filings(archived, self.settings.target_items))
+
+        combined = pd.concat(frames, ignore_index=True)
+        combined["acceptance_datetime"] = pd.to_datetime(
+            combined["acceptance_datetime"], utc=True
+        )
+        return combined
 
     def fetch_filings(self, tickers: list[str]) -> pd.DataFrame:
         """Fetch target 8-K filings for each ticker and combine them into one frame.
