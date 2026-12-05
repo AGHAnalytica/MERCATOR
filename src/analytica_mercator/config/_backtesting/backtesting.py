@@ -1,6 +1,6 @@
 """Backtesting configuration schemas for date ranges, fetchers, and PyBroker."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class TimeframeConfig(BaseModel):
@@ -28,6 +28,22 @@ class AlpacaConfig(BaseModel):
     max_retries: int = 5
     request_timeout: int = 30
     request_delay: float = 0.1
+
+
+class SecEdgarConfig(BaseModel):
+    """SEC EDGAR submissions API endpoints, rate limits, and Form 8-K item filter."""
+
+    submissions_url: str = "https://data.sec.gov/submissions/CIK{cik}.json"
+    submissions_file_url: str = "https://data.sec.gov/submissions/{name}"
+    archives_url: str = (
+        "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{document}"
+    )
+    tickers_url: str = "https://www.sec.gov/files/company_tickers.json"
+    max_requests_per_second: float = Field(default=10.0, gt=0, le=10)
+    request_timeout: int = 30
+    max_retries: int = 5
+    target_items: list[str] = ["1.01", "1.02", "2.02", "4.02"]
+    batch_flush_size: int = Field(default=200, gt=0)
 
 
 class XfinlinkConfig(BaseModel):
@@ -97,6 +113,7 @@ class BacktestingConfig(BaseModel):
     timeframe: TimeframeConfig = TimeframeConfig()
     data: BacktestingDataConfig = BacktestingDataConfig()
     alpaca: AlpacaConfig = AlpacaConfig()
+    sec_edgar: SecEdgarConfig = SecEdgarConfig()
     xfinlink: XfinlinkConfig = XfinlinkConfig()
     filtering: NewsFilteringConfig = NewsFilteringConfig()
     strategy: PyBrokerStrategyConfig = PyBrokerStrategyConfig()
