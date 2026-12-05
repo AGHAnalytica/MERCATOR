@@ -1,8 +1,12 @@
-"""Tests for SEC EDGAR 8-K fetcher helpers (User-Agent, ticker map, 8-K filter)."""
+"""Tests for SEC EDGAR 8-K parsing helpers and SecEdgarFetcher HTTP retries."""
+
+from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from analytica_mercator.backtesting.data import sec_edgar
+from analytica_mercator.config import config
 
 TARGET_ITEMS = ["1.01", "1.02", "2.02", "4.02"]
 
@@ -96,3 +100,58 @@ def test_filter_8k_filings_handles_company_without_filings():
 
     assert result.empty
     assert list(result.columns) == sec_edgar.FILING_COLUMNS
+
+
+def _make_response(status_code: int, body: dict | None = None) -> MagicMock:
+    """Build a fake ``requests.Response`` with a status code and JSON body."""
+    response = MagicMock(status_code=status_code)
+    response.json.return_value = body
+    if status_code >= 400:
+        response.raise_for_status.side_effect = requests.HTTPError(str(status_code))
+    return response
+
+
+def _make_fetcher(session: MagicMock) -> sec_edgar.SecEdgarFetcher:
+    """Build a fetcher around a fake session using default SEC EDGAR settings."""
+    return sec_edgar.SecEdgarFetcher(session, config.backtesting.sec_edgar)
+
+
+def test_get_json_retries_transient_errors_then_succeeds(monkeypatch):
+    """Retry 429, network errors and 5xx with backoff until a 200 response."""
+    monkeypatch.setattr(sec_edgar.time, "sleep", lambda seconds: None)
+    session = MagicMock()
+    session.get.side_effect = [
+        _make_response(429),
+        requests.ConnectionError("down"),
+        _make_response(503),
+        _make_response(200, {"ok": True}),
+    ]
+
+    result = _make_fetcher(session)._get_json("https://example.test")
+
+    assert result == {"ok": True}
+    assert session.get.call_count == 4
+
+
+def test_get_json_raises_immediately_on_client_error(monkeypatch):
+    """Raise HTTPError on 404 after a single request without retrying."""
+    monkeypatch.setattr(sec_edgar.time, "sleep", lambda seconds: None)
+    session = MagicMock()
+    session.get.return_value = _make_response(404)
+
+    with pytest.raises(requests.HTTPError):
+        _make_fetcher(session)._get_json("https://example.test")
+
+    assert session.get.call_count == 1
+
+
+def test_get_json_raises_after_exhausting_retries(monkeypatch):
+    """Raise RuntimeError after max_retries consecutive 5xx responses."""
+    monkeypatch.setattr(sec_edgar.time, "sleep", lambda seconds: None)
+    session = MagicMock()
+    session.get.return_value = _make_response(500)
+
+    with pytest.raises(RuntimeError):
+        _make_fetcher(session)._get_json("https://example.test")
+
+    assert session.get.call_count == config.backtesting.sec_edgar.max_retries
