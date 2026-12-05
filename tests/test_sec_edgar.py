@@ -155,3 +155,39 @@ def test_get_json_raises_after_exhausting_retries(monkeypatch):
         _make_fetcher(session)._get_json("https://example.test")
 
     assert session.get.call_count == config.backtesting.sec_edgar.max_retries
+
+
+def test_fetch_ticker_cik_map_requests_tickers_url_and_parses(monkeypatch):
+    """Request the configured tickers URL and return the parsed CIK mapping."""
+    fetcher = _make_fetcher(MagicMock())
+    get_json = MagicMock(
+        return_value={"0": {"cik_str": 320193, "ticker": "aapl", "title": "Apple"}}
+    )
+    monkeypatch.setattr(fetcher, "_get_json", get_json)
+
+    result = fetcher.fetch_ticker_cik_map()
+
+    get_json.assert_called_once_with(config.backtesting.sec_edgar.tickers_url)
+    assert result == {"AAPL": "0000320193"}
+
+
+def test_fetch_company_filings_formats_cik_url_and_filters(monkeypatch):
+    """Request the CIK-formatted submissions URL and return filtered 8-K filings."""
+    fetcher = _make_fetcher(MagicMock())
+    get_json = MagicMock(
+        return_value=_make_submissions(
+            "320193",
+            [
+                _make_filing("earnings", "8-K", "2.02"),
+                _make_filing("quarterly", "10-Q", ""),
+            ],
+        )
+    )
+    monkeypatch.setattr(fetcher, "_get_json", get_json)
+
+    result = fetcher.fetch_company_filings("0000320193")
+
+    get_json.assert_called_once_with(
+        "https://data.sec.gov/submissions/CIK0000320193.json"
+    )
+    assert result["accession_number"].tolist() == ["earnings"]
