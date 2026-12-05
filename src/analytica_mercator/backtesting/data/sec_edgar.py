@@ -195,3 +195,25 @@ class SecEdgarFetcher:
         raise RuntimeError(
             f"SEC request failed after {self.settings.max_retries} attempts: {url}"
         )
+
+    def fetch_ticker_cik_map(self) -> dict[str, str]:
+        """Download SEC ``company_tickers.json`` and map tickers to padded CIKs.
+
+        Returns:
+            Mapping of uppercase ticker to 10-digit CIK, e.g.``{"AAPL": "0000320193"}``.
+        """
+        payload = self._get_json(self.settings.tickers_url)
+        return _parse_ticker_cik_map(payload)
+
+    def fetch_company_filings(self, cik: str) -> pd.DataFrame:
+        """Download one company's EDGAR submissions and keep target 8-K filings.
+
+        Args:
+            cik: 10-digit zero-padded company CIK.
+
+        Returns:
+            DataFrame with :data:`FILING_COLUMNS`, one row per matching 8-K.
+        """
+        url = self.settings.submissions_url.format(cik=cik)
+        submissions = self._get_json(url)
+        return _filter_8k_filings(submissions, self.settings.target_items)
