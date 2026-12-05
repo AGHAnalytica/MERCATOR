@@ -191,3 +191,47 @@ def test_fetch_company_filings_formats_cik_url_and_filters(monkeypatch):
         "https://data.sec.gov/submissions/CIK0000320193.json"
     )
     assert result["accession_number"].tolist() == ["earnings"]
+
+
+def _stub_fetcher(monkeypatch) -> tuple[sec_edgar.SecEdgarFetcher, MagicMock]:
+    """Build a fetcher with a fixed CIK map and one fake 8-K per company.
+
+    Returns:
+        The fetcher and the ``fetch_company_filings`` mock for call assertions.
+    """
+    fetcher = _make_fetcher(MagicMock())
+    monkeypatch.setattr(
+        fetcher,
+        "fetch_ticker_cik_map",
+        MagicMock(return_value={"AAPL": "0000320193", "BRK-B": "0001067983"}),
+    )
+    company_filings = MagicMock(
+        side_effect=lambda cik: sec_edgar._filter_8k_filings(
+            _make_submissions(cik, [_make_filing(f"acc-{cik}", "8-K", "2.02")]),
+            TARGET_ITEMS,
+        )
+    )
+    monkeypatch.setattr(fetcher, "fetch_company_filings", company_filings)
+    return fetcher, company_filings
+
+
+def test_fetch_filings_maps_dotted_tickers_and_skips_unknown(monkeypatch):
+    """Match BRK.B to SEC's BRK-B, skip unknown tickers, keep original tickers."""
+    fetcher, _ = _stub_fetcher(monkeypatch)
+
+    result = fetcher.fetch_filings(["AAPL", "BRK.B", "ZZZZ"])
+
+    assert result["ticker"].tolist() == ["AAPL", "BRK.B"]
+    assert result["cik"].tolist() == ["0000320193", "0001067983"]
+    assert list(result.columns) == ["ticker", *sec_edgar.FILING_COLUMNS]
+
+
+def test_fetch_filings_returns_empty_frame_when_no_ticker_matches(monkeypatch):
+    """Return an empty frame with ticker and FILING_COLUMNS for unmatched tickers."""
+    fetcher, company_filings = _stub_fetcher(monkeypatch)
+
+    result = fetcher.fetch_filings(["ZZZZ"])
+
+    assert result.empty
+    assert list(result.columns) == ["ticker", *sec_edgar.FILING_COLUMNS]
+    company_filings.assert_not_called()

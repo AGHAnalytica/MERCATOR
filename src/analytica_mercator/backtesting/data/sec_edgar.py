@@ -217,3 +217,32 @@ class SecEdgarFetcher:
         url = self.settings.submissions_url.format(cik=cik)
         submissions = self._get_json(url)
         return _filter_8k_filings(submissions, self.settings.target_items)
+
+    def fetch_filings(self, tickers: list[str]) -> pd.DataFrame:
+        """Fetch target 8-K filings for each ticker and combine them into one frame.
+
+        Tickers are matched to SEC CIKs with dots replaced by dashes
+        (``BRK.B`` -> ``BRK-B``); tickers unknown to SEC are logged and skipped.
+
+        Args:
+            tickers: Instrument tickers, e.g. from the backtest universe.
+
+        Returns:
+            DataFrame with ``ticker`` followed by :data:`FILING_COLUMNS`.
+        """
+        cik_map = self.fetch_ticker_cik_map()
+        frames: list[pd.DataFrame] = []
+        for ticker in tickers:
+            sec_ticker = ticker.upper().replace(".", "-")
+            cik = cik_map.get(sec_ticker)
+            if cik is None:
+                logger.warning(f"No SEC CIK for ticker {ticker}; skipping.")
+                continue
+            filings = self.fetch_company_filings(cik)
+            filings["ticker"] = ticker
+            frames.append(filings)
+
+        if not frames:
+            return pd.DataFrame(columns=["ticker", *FILING_COLUMNS])
+        combined = pd.concat(frames, ignore_index=True)
+        return combined[["ticker", *FILING_COLUMNS]]
