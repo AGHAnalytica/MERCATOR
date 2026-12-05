@@ -235,3 +235,22 @@ def test_fetch_filings_returns_empty_frame_when_no_ticker_matches(monkeypatch):
     assert result.empty
     assert list(result.columns) == ["ticker", *sec_edgar.FILING_COLUMNS]
     company_filings.assert_not_called()
+
+
+def test_select_archive_pages_keeps_pages_reaching_start_date():
+    """Keep archive pages ending on or after start_date; tolerate missing files."""
+    submissions = {
+        "filings": {
+            "files": [
+                {"name": "pre-backtest.json", "filingTo": "2014-06-30"},
+                {"name": "overlapping.json", "filingTo": "2021-06-30"},
+                {"name": "boundary.json", "filingTo": "2020-01-01"},
+            ]
+        }
+    }
+
+    assert sec_edgar._select_archive_pages(submissions, "2020-01-01") == [
+        "overlapping.json",
+        "boundary.json",
+    ]
+    assert sec_edgar._select_archive_pages({"filings": {}}, "2020-01-01") == []

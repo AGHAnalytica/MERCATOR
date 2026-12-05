@@ -115,6 +115,24 @@ def _filter_8k_filings(
     return filings.reset_index(drop=True)
 
 
+def _select_archive_pages(submissions: dict[str, Any], start_date: str) -> list[str]:
+    """Return names of older EDGAR filings pages that reach ``start_date`` or later.
+
+    Args:
+        submissions: Parsed ``CIK{cik}.json`` response with ``filings.files``.
+        start_date: Earliest needed filing date (``YYYY-MM-DD``).
+
+    Returns:
+        Page filenames (``name``) whose ``filingTo`` is on or after ``start_date``.
+    """
+    pages = submissions["filings"].get("files", [])
+    names = []
+    for page in pages:
+        if page["filingTo"] >= start_date:
+            names.append(page["name"])
+    return names
+
+
 class SecEdgarFetcher:
     """Download SEC EDGAR Form 8-K filings within the fair-access rate limit."""
 

@@ -46,6 +46,8 @@ backtesting:
   sec_edgar:
     # Per-company filings index; {cik} is the 10-digit zero-padded CIK
     submissions_url: "https://data.sec.gov/submissions/CIK{cik}.json"
+    # Older filings pages listed in `filings.files`; {name} is the page filename
+    submissions_file_url: "https://data.sec.gov/submissions/{name}"
     tickers_url: "https://www.sec.gov/files/company_tickers.json"   # Official ticker -> CIK mapping
     max_requests_per_second: 10.0     # SEC fair-access limit (max 10 req/s, enforced by validation)
     request_timeout: 30               # HTTP socket timeout in seconds
