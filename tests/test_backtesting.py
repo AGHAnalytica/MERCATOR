@@ -286,6 +286,50 @@ def test_filter_historical_news_pipeline(tmp_path):
     assert out_file.exists()
 
 
+def test_filter_historical_news_keeps_company_scoped_providers(tmp_path):
+    """Keep SEC EDGAR records without ticker mentions; drop such text elsewhere."""
+    part_dir = tmp_path / "partitioned"
+    part_dir.mkdir(parents=True)
+    inst_csv = tmp_path / "instruments.csv"
+    pd.DataFrame([{"ticker": "AAPL", "full_name": "Apple Inc."}]).to_csv(
+        inst_csv, index=False
+    )
+    no_ticker_text = (
+        "The company entered into a material definitive agreement with a "
+        "long-term supplier covering component deliveries and pricing terms. " * 3
+    )
+    pd.DataFrame(
+        [
+            {
+                "doc_hash": "sec-1",
+                "provider": "sec_edgar",
+                "source": "SEC EDGAR",
+                "url": "https://www.sec.gov/Archives/edgar/data/320193/1.htm",
+                "date": "2024-05-01T12:00:00Z",
+                "title": "AAPL 8-K: Item 1.01 Material Agreement",
+                "content": no_ticker_text + "Filed with the SEC.",
+            },
+            {
+                "doc_hash": "news-1",
+                "provider": "alpaca",
+                "source": "benzinga",
+                "url": "https://example.com/agreement",
+                "date": "2024-05-01T13:00:00Z",
+                "title": "Supplier Agreement Signed",
+                "content": no_ticker_text + "Reported by a newswire.",
+            },
+        ]
+    ).to_parquet(part_dir / "batch.parquet", index=False)
+
+    filtered = filter_historical_news(
+        input_dir=part_dir,
+        output_path=tmp_path / "filtered.parquet",
+        instruments_path=inst_csv,
+    )
+
+    assert filtered["provider"].tolist() == ["sec_edgar"]
+
+
 def _create_synthetic_backtest_fixtures(tmp_path: Path) -> tuple[Path, pd.DataFrame]:
     """Create synthetic Xfinlink Parquet prices, PIT index history, and signals."""
     xfl_dir = tmp_path / "xfinlink"

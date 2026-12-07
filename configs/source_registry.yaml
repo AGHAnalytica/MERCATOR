@@ -355,29 +355,60 @@ sources:
   sec_edgar:
     name: "SEC EDGAR"
     domain: "www.sec.gov"
-    status: unknown
+    status: allowed
     method: api
     robots:
       url: "https://www.sec.gov/robots.txt"
       http_status: 200
-      browser_checked: false
+      browser_checked: true
       disallowed_paths:
         - "/core/"
         - "/profiles/"
+        - "/Archives/bin"
+        - "/Archives/etc"
+        - "/Archives/usr"
+        - "/Archives/edgar/vprr/"
+        - "/cgi-bin"
+        - "/search/"
       crawl_delay: null
     tos:
-      url: null
+      url: "https://www.sec.gov/os/accessing-edgar-data"
       forbids_automated_access: false
-      notes: "Official US government public filings API (<=10 req/s, descriptive User-Agent required); pending manual policy link verification in Issue #41."
+      notes: "Fair access policy (page updated 2026-11-20): max 10 req/s, declared User-Agent with company name and admin contact email, efficient scripting that downloads only what is needed. Botnets and site-crawling tools are not allowed; targeted scripted downloads are tolerated within these limits."
     alternatives:
       - type: api
         notes: "SEC EDGAR submissions / bulk data API"
     paywall: false
-    fetch_delay: null
+    fetch_delay: 0.1
     user_agent: null
-    checked_by: "Michał Hałas"
-    checked_at: 2026-11-30
-    notes: "Archive filings host; register data.sec.gov separately for JSON submissions/XBRL API endpoints in Issue #41."
+    checked_by: "Filip Wojtczak"
+    checked_at: 2026-12-05
+    notes: "robots.txt explicitly allows /Archives/edgar/data and does not block /files/; backtesting.data.sec_edgar fetches filing documents, index.json and /files/company_tickers.json here. User-Agent comes from the SEC_USER_AGENT env var."
+
+  sec_edgar_api:
+    name: "SEC EDGAR API"
+    domain: "data.sec.gov"
+    status: allowed
+    method: api
+    robots:
+      url: "https://data.sec.gov/robots.txt"
+      http_status: 404
+      browser_checked: true
+      disallowed_paths: []
+      crawl_delay: null
+    tos:
+      url: "https://www.sec.gov/os/accessing-edgar-data"
+      forbids_automated_access: false
+      notes: "Same SEC fair access policy as www.sec.gov (max 10 req/s, declared User-Agent with contact email, no crawling)."
+    alternatives:
+      - type: dataset
+        notes: "Nightly bulk submissions.zip from SEC EDGAR"
+    paywall: false
+    fetch_delay: 0.1
+    user_agent: null
+    checked_by: "Filip Wojtczak"
+    checked_at: 2026-12-05
+    notes: "JSON submissions API (CIK{cik}.json and archive pages) used by backtesting.data.sec_edgar. No robots.txt (S3 NoSuchKey, HTTP 404) means no robots restrictions per RFC 9309; access is governed by the SEC fair access policy."
 
   tiingo:
     name: "Tiingo News API"
