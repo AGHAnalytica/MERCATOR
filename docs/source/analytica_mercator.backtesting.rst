@@ -1,59 +1,59 @@
-nlp\_predictor.backtesting package
-==================================
+analytica\_mercator.backtesting package
+=======================================
 
 Submodules
 ----------
 
-nlp\_predictor.backtesting.data.alpaca\_news module
----------------------------------------------------
+analytica\_mercator.backtesting.data.alpaca\_news module
+--------------------------------------------------------
 
 .. automodule:: analytica_mercator.backtesting.data.alpaca_news
    :members:
    :show-inheritance:
    :undoc-members:
 
-nlp\_predictor.backtesting.data.clean\_news module
---------------------------------------------------
+analytica\_mercator.backtesting.data.clean\_news module
+-------------------------------------------------------
 
 .. automodule:: analytica_mercator.backtesting.data.clean_news
    :members:
    :show-inheritance:
    :undoc-members:
 
-nlp\_predictor.backtesting.data.price\_fetcher module
------------------------------------------------------
+analytica\_mercator.backtesting.data.price\_fetcher module
+----------------------------------------------------------
 
 .. automodule:: analytica_mercator.backtesting.data.price_fetcher
    :members:
    :show-inheritance:
    :undoc-members:
 
-nlp\_predictor.backtesting.data.xfinlink\_client module
--------------------------------------------------------
+analytica\_mercator.backtesting.data.xfinlink\_client module
+------------------------------------------------------------
 
 .. automodule:: analytica_mercator.backtesting.data.xfinlink_client
    :members:
    :show-inheritance:
    :undoc-members:
 
-nlp\_predictor.backtesting.data\_loader module
-----------------------------------------------
+analytica\_mercator.backtesting.data\_loader module
+---------------------------------------------------
 
 .. automodule:: analytica_mercator.backtesting.data_loader
    :members:
    :show-inheritance:
    :undoc-members:
 
-nlp\_predictor.backtesting.engine module
-----------------------------------------
+analytica\_mercator.backtesting.engine module
+---------------------------------------------
 
 .. automodule:: analytica_mercator.backtesting.engine
    :members:
    :show-inheritance:
    :undoc-members:
 
-nlp\_predictor.backtesting.replayer module
-------------------------------------------
+analytica\_mercator.backtesting.replayer module
+-----------------------------------------------
 
 .. automodule:: analytica_mercator.backtesting.replayer
    :members:

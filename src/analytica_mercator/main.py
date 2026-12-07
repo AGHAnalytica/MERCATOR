@@ -40,7 +40,9 @@ def main() -> None:
     else:
         articles_df = normalize_source_column(articles_df)
         logger.info(f"Scraped {len(articles_df)} article(s).")
-        articles_df.to_csv(config.paths.input.articles, index=False)
+        latest_path = config.paths.live.latest_articles
+        latest_path.parent.mkdir(parents=True, exist_ok=True)
+        articles_df.to_parquet(latest_path, index=False, engine="pyarrow")
 
     store = FeatureStore()
     upper = UpperPathAnalyzer.build_default()

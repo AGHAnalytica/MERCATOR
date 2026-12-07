@@ -8,7 +8,7 @@
 # Group labels (`groups`):
 #   - "sample"    : 10 flagship US S&P 500 equities across major sectors for
 #                   fast smoke runs and default analyzer execution.
-#   - "large"     : 70 US S&P 500 equities (100% survivorship-verified in Xfinlink,
+#   - "large"     : 71 US S&P 500 equities (100% survivorship-verified in Xfinlink,
 #                   zero non-US ticker collisions) for UpperPath & PyBroker trading.
 #   - "macro_etf" : 27 liquid US macro, fixed-income, commodity, sector, and
 #                   volatility ETFs used by `clean_news.py` to capture macro

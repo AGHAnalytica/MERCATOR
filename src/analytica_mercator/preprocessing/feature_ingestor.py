@@ -17,6 +17,8 @@ from analytica_mercator.upper_path.upper_path_analyzer import UpperPathAnalyzer
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_SOURCE_WEIGHT: float = 0.5
+
 
 class FeatureIngestor:
     """Computes and caches per-topic features once per article.
@@ -33,6 +35,7 @@ class FeatureIngestor:
         upper: UpperPathAnalyzer,
         lower: LowerPathAnalyzer,
         source_weights: dict[str, float] | None = None,
+        default_source_weight: float = DEFAULT_SOURCE_WEIGHT,
     ) -> None:
         """Initialize the feature ingestor with pipeline collaborators."""
         self.store = store
@@ -42,6 +45,7 @@ class FeatureIngestor:
         self.source_weights = (
             source_weights if source_weights is not None else dict(config.sources)
         )
+        self.default_source_weight = float(default_source_weight)
 
     @classmethod
     def build_default(cls) -> "FeatureIngestor":
@@ -111,7 +115,9 @@ class FeatureIngestor:
         normalized_sources = (
             out["source_name"].fillna("").astype(str).str.strip().str.lower()
         )
-        out["source_weight"] = normalized_sources.map(lower_weights).fillna(1.0)
+        out["source_weight"] = normalized_sources.map(lower_weights).fillna(
+            self.default_source_weight
+        )
         out["date"] = pd.to_datetime(out["date"], utc=True)
         return out
 

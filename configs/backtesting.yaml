@@ -15,14 +15,12 @@ backtesting:
     end_date: "2025-12-31"            # Latest historical date (YYYY-MM-DD, inclusive)
 
   # ----------------------------------------------------------------------------
-  # 2. Historical Market Data Cache (BacktestingDataConfig)
+  # 2. Historical Market Data Fetcher Settings (BacktestingDataConfig)
   # Settings for YahooPriceFetcher (fallback daily OHLCV cache for ETFs/indices).
-  # Note: Macro & sector proxy ETFs are configured in `configs/instruments.yaml`
-  # under the `"macro_etf"` group (`config.instruments.get_tickers("macro_etf")`).
+  # Note: Cache directory lives in `configs/paths.yaml` (`paths.historical.market_prices`).
+  # Macro & sector proxy ETFs live in `configs/instruments.yaml` (`"macro_etf"` group).
   # ----------------------------------------------------------------------------
   data:
-    # Directory where YahooPriceFetcher stores <TICKER>_daily.parquet files
-    market_prices_dir: "data/historical/market_prices"
     # Politeness delay (in seconds) between consecutive Yahoo Finance API requests (>= 0.0)
     price_fetch_delay: 0.2
 
@@ -81,7 +79,7 @@ backtesting:
   filtering:
     min_article_length: 200           # Minimum character length of cleaned article body
     macro_lead_chars: 600             # Number of leading characters scanned for macro keywords (Fed, CPI, etc.)
-    # Filename inside data/historical/xfinlink/ used to load target universe tickers
+    # Filename inside data/historical/market/xfinlink/ used to load target universe tickers
     sp500_constituents_file: "constituents_sp500_latest.parquet"
 
   # ----------------------------------------------------------------------------
@@ -138,7 +136,7 @@ backtesting:
   # day-by-day TickRunner simulation over historical news archives.
   # ----------------------------------------------------------------------------
   replay:
-    ingest_batch_size: 250            # TODO!!!: Number of articles processed per LLM checkpoint batch into historical FeatureStore
+    ingest_batch_size: 250            # Number of articles processed per LLM checkpoint batch into historical FeatureStore
     tick_frequency: "1D"              # Pandas frequency string for simulated ticks ("1D" = daily, "B" = business days, "6h" = 4x/day)
     decision_hour_utc: 21             # UTC hour of daily decision tick (21:00 UTC = 16:00 EST at US market close; executed on T+1 via buy_delay=1)
     decision_minute_utc: 0            # UTC minute of daily decision tick (0 - 59)

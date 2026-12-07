@@ -350,7 +350,7 @@ class PyBrokerBacktester:
             start_date: Backtest start date (``YYYY-MM-DD``).
             end_date: Backtest end date (``YYYY-MM-DD``).
             save_outputs: Whether to save consolidated Parquet outputs to
-                ``config.paths.output.backtest_*``.
+                ``config.paths.outputs.backtest_*``.
 
         Returns:
             Comparison DataFrame with one row per variant and all PyBroker metrics.
@@ -410,23 +410,21 @@ class PyBrokerBacktester:
         orders: list[pd.DataFrame],
     ) -> None:
         """Persist consolidated A/B/n backtest tables to Parquet."""
-        out_paths = config.paths.output
-        out_dir = Path(out_paths.backtest_results_dir)
+        out_paths = config.paths.outputs
+        out_dir = Path(out_paths.backtests_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
 
-        summary_df.to_parquet(
-            out_paths.backtest_metrics_parquet, index=False, engine="pyarrow"
-        )
+        summary_df.to_parquet(out_paths.backtest_metrics, index=False, engine="pyarrow")
         if portfolios:
             pd.concat(portfolios, ignore_index=True).to_parquet(
-                out_paths.backtest_portfolio_parquet, index=False, engine="pyarrow"
+                out_paths.backtest_portfolio, index=False, engine="pyarrow"
             )
         if trades:
             pd.concat(trades, ignore_index=True).to_parquet(
-                out_paths.backtest_trades_parquet, index=False, engine="pyarrow"
+                out_paths.backtest_trades, index=False, engine="pyarrow"
             )
         if orders:
             pd.concat(orders, ignore_index=True).to_parquet(
-                out_paths.backtest_orders_parquet, index=False, engine="pyarrow"
+                out_paths.backtest_orders, index=False, engine="pyarrow"
             )
         logger.info(f"Saved backtest outputs to {out_dir}")

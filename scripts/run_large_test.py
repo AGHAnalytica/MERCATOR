@@ -1,14 +1,16 @@
 """
-Ad-hoc end-to-end test on the larger article corpus (articles_sample_large.csv).
+Ad-hoc end-to-end test on an article corpus (CSV or Parquet).
 
 Runs the full pipeline (topics -> upper path -> lower path -> signals) and writes
-outputs to ``*_large.csv`` so the committed demo reports stay untouched. Prints the
-macro trends, instrument trends and the final signal table with rationales so the
-two-path fusion can be inspected end to end.
+outputs to ``data/outputs/ad_hoc/*_large.csv``. Prints macro trends, instrument
+trends, and the final signal table with rationales so the two-path fusion can be
+inspected end to end.
 
-Usage (from the repo root):  PYTHONPATH=src python scripts/run_large_test.py
+Usage:
+    uv run python scripts/run_large_test.py --articles path/to/articles.parquet
 """
 
+import argparse
 import logging
 import pathlib
 
@@ -18,27 +20,40 @@ from dotenv import load_dotenv
 from analytica_mercator.config import config
 from analytica_mercator.lower_path import LowerPathAnalyzer
 from analytica_mercator.preprocessing import TopicExtractor
+from analytica_mercator.preprocessing.feature_ingestor import DEFAULT_SOURCE_WEIGHT
 from analytica_mercator.signal import SignalGenerator
 from analytica_mercator.upper_path import UpperPathAnalyzer
 
 logger = logging.getLogger(__name__)
 
 
+def _load_articles(articles_path: pathlib.Path) -> pd.DataFrame:
+    """Load articles from either Parquet or CSV and normalize ``source_name``."""
+    if articles_path.suffix.lower() == ".parquet":
+        df = pd.read_parquet(articles_path)
+    else:
+        df = pd.read_csv(articles_path)
+    if "source_name" not in df.columns and "source" in df.columns:
+        df = df.rename(columns={"source": "source_name"})
+    return df
+
+
 def _enrich_topics_for_upper_path(
-    topics_df: pd.DataFrame, articles_path: str | None = None
+    topics_df: pd.DataFrame, articles_df: pd.DataFrame
 ) -> pd.DataFrame:
     """Attach source_name and case-insensitive source_weight to extracted topics."""
-    path = articles_path or str(config.paths.input.articles)
-    articles_df = pd.read_csv(path)[["doc_hash", "source_name"]]
+    arts = articles_df[["doc_hash", "source_name"]].drop_duplicates(subset=["doc_hash"])
 
-    enriched = topics_df.merge(articles_df, on="doc_hash", how="left")
+    enriched = topics_df.merge(arts, on="doc_hash", how="left")
     lower_weights = {
         str(k).strip().lower(): float(v) for k, v in config.sources.items()
     }
     normalized_sources = (
         enriched["source_name"].fillna("").astype(str).str.strip().str.lower()
     )
-    enriched["source_weight"] = normalized_sources.map(lower_weights).fillna(1.0)
+    enriched["source_weight"] = normalized_sources.map(lower_weights).fillna(
+        DEFAULT_SOURCE_WEIGHT
+    )
     enriched["date"] = pd.to_datetime(enriched["date"], utc=True)
     return enriched
 
@@ -62,21 +77,32 @@ def _refresh_dates(topics: pd.DataFrame) -> pd.DataFrame:
 
 
 def main() -> None:
-    """Execute end-to-end pipeline over the large sample corpus."""
+    """Execute end-to-end pipeline over a sample article corpus."""
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s - [%(levelname)s] - %(name)s - %(message)s",
     )
-    large_articles_path = str(config.paths.input.articles_large)
+    parser = argparse.ArgumentParser(
+        description="Run ad-hoc end-to-end dual-path test on an article dataset."
+    )
+    parser.add_argument(
+        "--articles",
+        type=pathlib.Path,
+        default=config.paths.live.latest_articles,
+        help="Path to input articles Parquet or CSV file.",
+    )
+    args = parser.parse_args()
+
     pd.set_option("display.width", 200)
     pd.set_option("display.max_colwidth", 70)
 
-    articles = pd.read_csv(large_articles_path)
+    articles = _load_articles(args.articles)
     logger.info(f"====== [1/5] {len(articles)} articles ======")
 
     # Reuse cached topics if present so a re-run isolates downstream changes
     # (e.g. the instrument-mapping prompt) instead of re-extracting from scratch.
-    topics_path = config.paths.output.topics_large_csv
+    topics_path = config.paths.outputs.topics_large_csv
+    topics_path.parent.mkdir(parents=True, exist_ok=True)
     if pathlib.Path(topics_path).exists():
         topics = pd.read_csv(topics_path)
         logger.info(f"====== [2/5] reusing {len(topics)} cached topics ======")
@@ -89,17 +115,17 @@ def main() -> None:
         topics = _refresh_dates(topics)
         logger.info("Refreshed topic timestamps so the batch looks freshly scraped.")
 
-    enriched = _enrich_topics_for_upper_path(topics, articles_path=large_articles_path)
+    enriched = _enrich_topics_for_upper_path(topics, articles)
     instruments = UpperPathAnalyzer(group="large").process_data(enriched)
-    instruments.to_csv(config.paths.output.instrument_trends_large_csv, index=False)
+    instruments.to_csv(config.paths.outputs.instrument_trends_large_csv, index=False)
     logger.info(f"====== [3/5] {len(instruments)} instrument trends ======")
 
     macro = LowerPathAnalyzer(group="large").process_data(topics.copy())
-    macro.to_csv(config.paths.output.global_trends_large_csv, index=False)
+    macro.to_csv(config.paths.outputs.global_trends_large_csv, index=False)
     logger.info(f"====== [4/5] {len(macro)} macro trends ======")
 
     signals = SignalGenerator().generate(instruments, macro)
-    signals.to_csv(config.paths.output.signals_large_csv, index=False)
+    signals.to_csv(config.paths.outputs.signals_large_csv, index=False)
     logger.info(f"====== [5/5] {len(signals)} signals ======")
 
     logger.info("===== MACRO TRENDS (lower path) =====")

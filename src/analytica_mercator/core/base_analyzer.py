@@ -83,8 +83,16 @@ def load_instrument_universe(
     Returns:
         Tuple of ``(instruments_df, valid_tickers_set, ticker_to_full_name_dict)``.
     """
-    if instruments_path is not None and Path(instruments_path).exists():
-        df = pd.read_csv(instruments_path)
+    if instruments_path is not None:
+        resolved_path = Path(instruments_path)
+        if resolved_path.exists():
+            df = pd.read_csv(resolved_path)
+        else:
+            logger.warning(
+                f"Instruments CSV not found at {resolved_path}; "
+                "falling back to config.instruments."
+            )
+            df = config.instruments.to_dataframe(group=group)
     else:
         df = config.instruments.to_dataframe(group=group)
 

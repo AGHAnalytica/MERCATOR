@@ -2,7 +2,7 @@
 
 from .apnews_scraper import APNewsScraper
 from .bankier_scraper import BankierScraper
-from .base_scraper import BaseScraper
+from .base_scraper import BaseScraper, SourceNotAllowedError
 from .bbc_scraper import BBCScraper
 from .cnbc_scraper import CNBCScraper
 from .marketwatch_scraper import MarketWatchScraper
@@ -17,5 +17,6 @@ __all__ = [
     "CNBCScraper",
     "MarketWatchScraper",
     "PapBiznesScraper",
+    "SourceNotAllowedError",
     "run_real_scrapers",
 ]

@@ -1,19 +1,19 @@
-nlp\_predictor.signal package
-=============================
+analytica\_mercator.signal package
+==================================
 
 Submodules
 ----------
 
-nlp\_predictor.signal.signal\_generator module
-----------------------------------------------
+analytica\_mercator.signal.signal\_generator module
+---------------------------------------------------
 
 .. automodule:: analytica_mercator.signal.signal_generator
    :members:
    :show-inheritance:
    :undoc-members:
 
-nlp\_predictor.signal.signal\_log module
-----------------------------------------
+analytica\_mercator.signal.signal\_log module
+---------------------------------------------
 
 .. automodule:: analytica_mercator.signal.signal_log
    :members:

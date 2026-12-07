@@ -7,7 +7,10 @@ import pandas as pd
 
 from analytica_mercator.scraping.apnews_scraper import APNewsScraper
 from analytica_mercator.scraping.bankier_scraper import BankierScraper
-from analytica_mercator.scraping.base_scraper import BaseScraper
+from analytica_mercator.scraping.base_scraper import (
+    BaseScraper,
+    SourceNotAllowedError,
+)
 from analytica_mercator.scraping.bbc_scraper import BBCScraper
 from analytica_mercator.scraping.cnbc_scraper import CNBCScraper
 from analytica_mercator.scraping.marketwatch_scraper import MarketWatchScraper
@@ -48,6 +51,8 @@ def run_real_scrapers(scrapers: Sequence[BaseScraper] | None = None) -> pd.DataF
             df = scraper.run()
             if not df.empty:
                 collected_dfs.append(df)
+        except SourceNotAllowedError as e:
+            logger.warning(f"Skipping {scraper.__class__.__name__}: {e}")
         except Exception as e:
             logger.error(f"Critical error in {scraper.__class__.__name__}: {e}")
 

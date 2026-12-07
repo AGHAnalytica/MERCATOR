@@ -84,10 +84,10 @@ PROMPTS = {
           supply cut -> oil and only names whose costs/revenue depend directly on oil.
         - BROAD MACRO (interest rates, inflation, jobs, recession, overall risk
           sentiment, the general level of the dollar): this moves the WHOLE market,
-          not one company. Map it to the broad market index, plus the currency pair if
-          it is a rates/FX story. Do NOT attach broad macro to individual stocks just
+          not one company. Do NOT attach broad macro to individual stocks just
           because "everything moves with the macro" — that market-wide effect is
-          captured elsewhere, so spreading it over every ticker only double-counts it.
+          captured by the lower path, so spreading it over every ticker only
+          double-counts it.
 
         Map an individual stock to a macro topic ONLY if it is uniquely and directly
         exposed (more than the average company), and even then be cautious. If a topic

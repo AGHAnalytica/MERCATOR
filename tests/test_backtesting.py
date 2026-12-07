@@ -47,10 +47,15 @@ def test_backtesting_config_loaded():
     assert isinstance(config.backtesting.timeframe, TimeframeConfig)
     assert config.backtesting.timeframe.start_date == "2020-01-01"
     assert config.backtesting.timeframe.end_date == "2025-12-31"
-    assert isinstance(config.backtesting.data.market_prices_dir, Path)
+    assert isinstance(config.paths.historical.market_prices, Path)
     assert "SPY" in config.instruments.get_tickers(group="macro_etf")
     assert isinstance(config.paths.historical.xfinlink, Path)
+    assert isinstance(config.paths.historical.news_raw_dir, Path)
     assert isinstance(config.paths.historical.news_filtered, Path)
+    assert (
+        config.paths.historical.raw_news_dir("ibkr")
+        == (config.paths.historical.news_raw_dir / "ibkr").resolve()
+    )
     assert config.backtesting.alpaca.page_limit == 50
     assert "sp500" in config.backtesting.xfinlink.indices
     assert config.backtesting.filtering.min_article_length == 200
@@ -820,6 +825,7 @@ def test_alpaca_fetcher_pagination_rate_limit_and_hive_flush(
 
     jan_df = pd.read_parquet(jan_files[0])
     assert jan_df.iloc[0]["source"] == "Benzinga"
+    assert jan_df.iloc[0]["provider"] == "alpaca"
 
 
 def test_pybroker_backtester_short_positions_and_result_persistence(
@@ -870,20 +876,20 @@ def test_pybroker_backtester_short_positions_and_result_persistence(
     )
 
     out_dir = tmp_path / "bt_results"
-    monkeypatch.setattr(config.paths.output, "backtest_results_dir", out_dir)
+    monkeypatch.setattr(config.paths.outputs, "backtests_dir", out_dir)
     monkeypatch.setattr(
-        config.paths.output, "backtest_metrics_parquet", out_dir / "metrics.parquet"
+        config.paths.outputs, "backtest_metrics", out_dir / "metrics.parquet"
     )
     monkeypatch.setattr(
-        config.paths.output,
-        "backtest_portfolio_parquet",
+        config.paths.outputs,
+        "backtest_portfolio",
         out_dir / "portfolio.parquet",
     )
     monkeypatch.setattr(
-        config.paths.output, "backtest_trades_parquet", out_dir / "trades.parquet"
+        config.paths.outputs, "backtest_trades", out_dir / "trades.parquet"
     )
     monkeypatch.setattr(
-        config.paths.output, "backtest_orders_parquet", out_dir / "orders.parquet"
+        config.paths.outputs, "backtest_orders", out_dir / "orders.parquet"
     )
 
     loader = BacktestDataLoader(
@@ -918,3 +924,87 @@ def test_pybroker_backtester_short_positions_and_result_persistence(
     assert (out_dir / "metrics.parquet").exists()
     assert (out_dir / "portfolio.parquet").exists()
     assert (out_dir / "orders.parquet").exists()
+
+
+def test_filter_historical_news_multi_provider_cross_deduplication(tmp_path):
+    """Verify multi-provider raw folders infer provider and cross-deduplicate."""
+    import pytest
+
+    with pytest.raises(ValueError, match="provider name cannot be empty"):
+        config.paths.historical.raw_news_dir("   ")
+
+    raw_root = tmp_path / "news" / "raw"
+    alpaca_dir = raw_root / "alpaca" / "year=2024" / "month=5"
+    ibkr_dir = raw_root / "ibkr" / "year=2024" / "month=5"
+    alpaca_dir.mkdir(parents=True)
+    ibkr_dir.mkdir(parents=True)
+    # .gitkeep files inside raw buckets must be ignored cleanly
+    (raw_root / "alpaca" / ".gitkeep").write_text("", encoding="utf-8")
+    (raw_root / "ibkr" / ".gitkeep").write_text("", encoding="utf-8")
+
+    inst_csv = tmp_path / "instruments.csv"
+    pd.DataFrame([{"ticker": "AAPL", "full_name": "Apple Inc."}]).to_csv(
+        inst_csv, index=False
+    )
+
+    shared_body = (
+        '<p><a href="/stock/AAPL#">Apple</a> announced major supply chain '
+        "expansions and record earnings growth across global regions today. "
+        * 3
+        + "</p>"
+    )
+    ibkr_unique = (
+        "<p>$AAPL unveiled next-generation silicon chips expected to lift "
+        "enterprise demand and hardware gross margins throughout the year. "
+        * 3
+        + "</p>"
+    )
+
+    # Alpaca file WITHOUT provider column (tests path inference + schema promotion)
+    pd.DataFrame(
+        [
+            {
+                "doc_hash": "h1",
+                "source": "Benzinga",
+                "url": "https://benzinga.com/1",
+                "date": "2024-05-01T12:00:00Z",
+                "title": "Apple Expands Supply Chain",
+                "content": shared_body,
+            }
+        ]
+    ).to_parquet(alpaca_dir / "batch_1.parquet", index=False)
+
+    # IBKR file WITH provider column and 1 duplicate + 1 unique article
+    pd.DataFrame(
+        [
+            {
+                "doc_hash": "h2",
+                "provider": "ibkr",
+                "source": "Dow Jones",
+                "url": "https://ibkr.com/dup",
+                "date": "2024-05-01T12:01:00Z",
+                "title": "Apple Expands Supply Chain (Wire)",
+                "content": shared_body,
+            },
+            {
+                "doc_hash": "h3",
+                "provider": "ibkr",
+                "source": "Briefing.com",
+                "url": "https://ibkr.com/unique",
+                "date": "2024-05-01T13:00:00Z",
+                "title": "Apple Next-Gen Silicon",
+                "content": ibkr_unique,
+            },
+        ]
+    ).to_parquet(ibkr_dir / "batch_1.parquet", index=False)
+
+    out_file = tmp_path / "corpus" / "news_filtered.parquet"
+    filtered = filter_historical_news(
+        input_dir=raw_root,
+        output_path=out_file,
+        instruments_path=inst_csv,
+    )
+    assert out_file.exists()
+    assert len(filtered) == 2
+    assert set(filtered["provider"]) == {"alpaca", "ibkr"}
+    assert set(filtered["source"]) == {"Benzinga", "Briefing.com"}
