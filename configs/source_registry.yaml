@@ -383,7 +383,7 @@ sources:
     user_agent: null
     checked_by: "Filip Wojtczak"
     checked_at: 2026-12-05
-    notes: "robots.txt explicitly allows /Archives/edgar/data and does not block /files/; backtesting.data.sec_edgar fetches filing documents, index.json and /files/company_tickers.json here. User-Agent comes from the SEC_USER_AGENT env var."
+    notes: "robots.txt explicitly allows /Archives/edgar/data and does not block /files/; backtesting.data.sec_edgar fetches filing documents, index pages and /files/company_tickers.json here. User-Agent comes from the SEC_USER_AGENT env var."
 
   sec_edgar_api:
     name: "SEC EDGAR API"

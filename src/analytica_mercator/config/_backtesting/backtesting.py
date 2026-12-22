@@ -39,7 +39,7 @@ class SecEdgarConfig(BaseModel):
         "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{document}"
     )
     tickers_url: str = "https://www.sec.gov/files/company_tickers.json"
-    max_requests_per_second: float = Field(default=10.0, gt=0, le=10)
+    max_requests_per_second: float = Field(default=8.0, gt=0, le=10)
     request_timeout: int = 30
     max_retries: int = 5
     target_items: list[str] = ["1.01", "1.02", "2.02", "4.02"]

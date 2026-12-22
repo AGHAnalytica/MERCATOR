@@ -21,10 +21,8 @@ from dotenv import load_dotenv
 from analytica_mercator.config import config
 from analytica_mercator.config._backtesting import SecEdgarConfig
 from analytica_mercator.preprocessing.clean_data import (
-    clean_html_content,
     generate_doc_hash,
     normalize_plain_text,
-    strip_html_fragments,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,10 +46,30 @@ ITEM_TITLES = {
     "2.02": "Results of Operations and Financial Condition",
     "4.02": "Non-Reliance on Previously Issued Financial Statements",
 }
-EXHIBIT_99_PATTERN = re.compile(r"ex(?:hibit)?[-_]?99", re.IGNORECASE)
-HTML_SUFFIXES = (".htm", ".html")
-HTML_START_PATTERN = re.compile(r"<html[\s>]", re.IGNORECASE)
-IX_HEADER_PATTERN = re.compile(r"<ix:header>.*?</ix:header>", re.IGNORECASE | re.DOTALL)
+EXHIBIT_99_TYPE = "EX-99"
+TEXT_SUFFIXES = (".htm", ".html", ".txt")
+
+INDEX_ROW_PATTERN = re.compile(r"<tr\b.*?</tr>", re.IGNORECASE | re.DOTALL)
+INDEX_CELL_PATTERN = re.compile(r"<td\b[^>]*>(.*?)</td>", re.IGNORECASE | re.DOTALL)
+HREF_PATTERN = re.compile(r'href="([^"]+)"', re.IGNORECASE)
+
+DOCUMENT_START_PATTERN = re.compile(r"<html[\s>]|<text>", re.IGNORECASE)
+IX_HEADER_PATTERN = re.compile(
+    r"<ix:header\b[^>]*>.*?</ix:header>", re.IGNORECASE | re.DOTALL
+)
+HIDDEN_MARKUP_PATTERN = re.compile(
+    r"<(head|script|style)\b.*?</\1\s*>|<!--.*?-->", re.IGNORECASE | re.DOTALL
+)
+BLOCK_TAG_PATTERN = re.compile(
+    r"</?(?:address|blockquote|br|caption|center|dd|div|dl|dt|h[1-6]|hr|li|ol|option"
+    r"|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul)\b[^>]*>",
+    re.IGNORECASE,
+)
+ANY_TAG_PATTERN = re.compile(r"<[a-z/!?][^>]*>", re.IGNORECASE)
+
+
+class SecAccessDeniedError(Exception):
+    """SEC answered HTTP 403: the client is blocked or its User-Agent is rejected."""
 
 
 def _build_user_agent() -> str:
@@ -166,7 +184,7 @@ def _build_document_url(
         cik: Zero-padded CIK, e.g. ``"0000320193"``.
         accession_number: Dashed accession, e.g. ``"0000320193-24-000120"``.
         document: Filename inside the filing folder, e.g. ``"aapl-20241031.htm"``
-            or ``"index.json"``.
+            or ``"0000320193-24-000120-index.htm"``.
 
     Returns:
         Absolute URL with the CIK unpadded and the accession number undashed.
@@ -178,63 +196,62 @@ def _build_document_url(
     )
 
 
-def _select_exhibit_99_documents(
-    filing_index: dict[str, Any], primary_document: str
-) -> list[str]:
-    """Pick Exhibit 99 HTML files (press releases) from a filing ``index.json``.
+def _select_exhibit_99_documents(index_html: str, primary_document: str) -> list[str]:
+    """Pick Exhibit 99 documents (press releases) from a filing index page.
+
+    Uses the declared document type (``EX-99.1``) because filenames are arbitrary,
+    e.g. NVIDIA files its results as ``q3fy25pr.htm``.
 
     Args:
-        filing_index: Parsed ``index.json`` with ``directory.item`` file entries.
+        index_html: HTML of ``{accession}-index.htm``, whose table rows hold
+            sequence, description, document link, type and size.
         primary_document: Primary 8-K filename, excluded from the result.
 
     Returns:
-        Sorted Exhibit 99 filenames, e.g. ``["aapl-20241031xex991.htm"]``.
+        Exhibit 99 filenames in filing order, e.g. ``["q3fy25pr.htm"]``.
+
+    Raises:
+        RuntimeError: If the page lists no documents (e.g. a maintenance page).
     """
-    names = [item["name"] for item in filing_index["directory"].get("item", [])]
-    return sorted(
+    documents: list[tuple[str, str]] = []
+    for row in INDEX_ROW_PATTERN.findall(index_html):
+        cells = INDEX_CELL_PATTERN.findall(row)
+        link = HREF_PATTERN.search(cells[2]) if len(cells) > 3 else None
+        if link:
+            document_type = ANY_TAG_PATTERN.sub("", cells[3]).strip().upper()
+            documents.append((link.group(1).rsplit("/", 1)[-1], document_type))
+    if not documents:
+        raise RuntimeError("SEC filing index page lists no documents")
+    return [
         name
-        for name in names
-        if name != primary_document
-        and name.lower().endswith(HTML_SUFFIXES)
-        and EXHIBIT_99_PATTERN.search(name)
-    )
-
-
-def _prepare_filing_html(raw_html: str) -> str:
-    """Strip EDGAR wrappers that break HTML parsing or leak machine-readable data.
-
-    Drops everything before the first ``<html`` tag (XML declarations and SGML
-    ``<DOCUMENT>``/``<TYPE>`` headers on exhibits) and removes hidden inline XBRL
-    ``<ix:header>`` blocks, whose contexts would otherwise appear as text.
-
-    Args:
-        raw_html: Raw EDGAR document markup.
-
-    Returns:
-        Plain HTML document ready for text extraction.
-    """
-    html_start = HTML_START_PATTERN.search(raw_html)
-    document = raw_html[html_start.start() :] if html_start else raw_html
-    return IX_HEADER_PATTERN.sub("", document)
+        for name, document_type in documents
+        if document_type.startswith(EXHIBIT_99_TYPE)
+        and name != primary_document
+        and name.lower().endswith(TEXT_SUFFIXES)
+    ]
 
 
 def _html_to_text(raw_html: str) -> str:
-    """Convert filing HTML to plain text, falling back to tag stripping.
+    """Convert an EDGAR document to plain text, keeping the contents of tables.
 
-    Trafilatura targets article layouts and may return nothing for table-heavy
-    filings; the regex stripper then keeps the full document text with HTML
-    entities (e.g. ``&#160;``) decoded.
+    Filings are whole documents without page navigation, and article extractors
+    drop their tables (earnings figures, bullet lists), so tags are stripped
+    directly. SGML headers, ``<head>``, scripts, styles and hidden inline XBRL
+    ``<ix:header>`` blocks are removed; only block-level tags separate words.
 
     Args:
-        raw_html: Raw HTML of an EDGAR document.
+        raw_html: Raw markup or plain text of an EDGAR document.
 
     Returns:
         Normalized plain text, or ``""`` for empty input.
     """
-    document = _prepare_filing_html(raw_html)
-    return clean_html_content(document) or normalize_plain_text(
-        html.unescape(strip_html_fragments(document))
-    )
+    start = DOCUMENT_START_PATTERN.search(raw_html)
+    document = raw_html[start.start() :] if start else raw_html
+    document = IX_HEADER_PATTERN.sub(" ", document)
+    document = HIDDEN_MARKUP_PATTERN.sub(" ", document)
+    document = BLOCK_TAG_PATTERN.sub(" ", document)
+    document = ANY_TAG_PATTERN.sub("", document)
+    return normalize_plain_text(html.unescape(document))
 
 
 def _build_news_title(ticker: str, items: str) -> str:
@@ -286,7 +303,8 @@ def _write_partitioned(news: pd.DataFrame, output_dir: Path) -> None:
     """Append news rows as ``year=YYYY/month=M`` Parquet files under ``output_dir``.
 
     Uses the same layout as the Alpaca fetcher, with unique filenames so repeated
-    runs never overwrite earlier batches.
+    runs never overwrite earlier batches. Each file is renamed into place once
+    complete, so a killed run cannot leave a truncated Parquet file behind.
 
     Args:
         news: DataFrame with :data:`NEWS_COLUMNS`.
@@ -298,8 +316,10 @@ def _write_partitioned(news: pd.DataFrame, output_dir: Path) -> None:
     for (year, month), group in news.groupby([dates.dt.year, dates.dt.month]):
         partition_dir = output_dir / f"year={year}" / f"month={month}"
         partition_dir.mkdir(parents=True, exist_ok=True)
-        file_path = partition_dir / f"batch_{uuid.uuid4().hex[:8]}.parquet"
-        group.to_parquet(file_path, index=False, engine="pyarrow")
+        batch_name = f"batch_{uuid.uuid4().hex[:8]}"
+        temporary_path = partition_dir / f".{batch_name}.tmp"
+        group.to_parquet(temporary_path, index=False, engine="pyarrow")
+        temporary_path.replace(partition_dir / f"{batch_name}.parquet")
 
 
 def _load_written_urls(output_dir: Path) -> set[str]:
@@ -375,7 +395,8 @@ class SecEdgarFetcher:
             Successful HTTP response.
 
         Raises:
-            requests.HTTPError: On non-retryable 4xx responses (e.g. 404).
+            SecAccessDeniedError: On HTTP 403, which SEC uses to block clients.
+            requests.HTTPError: On other non-retryable 4xx responses (e.g. 404).
             RuntimeError: If all retries are exhausted.
         """
         for attempt in range(1, self.settings.max_retries + 1):
@@ -393,6 +414,12 @@ class SecEdgarFetcher:
                 )
                 time.sleep(2**attempt)
                 continue
+
+            if response.status_code == 403:
+                raise SecAccessDeniedError(
+                    f"SEC denied access (HTTP 403): {url}. Check SEC_USER_AGENT and "
+                    "wait at least 10 minutes before running again."
+                )
 
             response.raise_for_status()
             return response
@@ -461,7 +488,9 @@ class SecEdgarFetcher:
         """Fetch target 8-K filings for each ticker and combine them into one frame.
 
         Tickers are matched to SEC CIKs with dots replaced by dashes
-        (``BRK.B`` -> ``BRK-B``); tickers unknown to SEC are logged and skipped.
+        (``BRK.B`` -> ``BRK-B``); tickers unknown to SEC are logged and skipped, and
+        so are companies whose filing list cannot be downloaded. Share classes of
+        one company are fetched once under a joined ticker (``GOOG/GOOGL``).
 
         Args:
             tickers: Instrument tickers, e.g. from the backtest universe.
@@ -472,16 +501,31 @@ class SecEdgarFetcher:
             DataFrame with ``ticker`` followed by :data:`FILING_COLUMNS`.
         """
         cik_map = self.fetch_ticker_cik_map()
-        frames: list[pd.DataFrame] = []
-        for ticker in tickers:
-            sec_ticker = ticker.upper().replace(".", "-")
-            cik = cik_map.get(sec_ticker)
+        tickers_by_cik: dict[str, list[str]] = {}
+        for ticker in dict.fromkeys(tickers):
+            cik = cik_map.get(ticker.upper().replace(".", "-"))
             if cik is None:
                 logger.warning(f"No SEC CIK for ticker {ticker}; skipping.")
                 continue
-            filings = self.fetch_company_filings(cik, start_date=start_date)
-            filings["ticker"] = ticker
+            tickers_by_cik.setdefault(cik, []).append(ticker)
+
+        frames: list[pd.DataFrame] = []
+        failed: list[str] = []
+        for cik, company_tickers in tickers_by_cik.items():
+            company = "/".join(company_tickers)
+            try:
+                filings = self.fetch_company_filings(cik, start_date=start_date)
+            except (requests.RequestException, RuntimeError, KeyError) as error:
+                logger.warning(f"Skipping company {company}: {error!r}")
+                failed.append(company)
+                continue
+            filings["ticker"] = company
             frames.append(filings)
+        if failed:
+            logger.error(
+                f"Filing lists failed for {len(failed)} companies, rerun to retry: "
+                f"{', '.join(failed)}"
+            )
 
         if not frames:
             return pd.DataFrame(columns=["ticker", *FILING_COLUMNS])
@@ -494,8 +538,9 @@ class SecEdgarFetcher:
         """Download a filing's primary document and Exhibit 99 press releases.
 
         Earnings 8-Ks (Item 2.02) carry the actual numbers in Exhibit 99.1, so the
-        exhibits are appended after the primary document text. A missing
-        ``index.json`` only drops the exhibits, not the filing.
+        exhibits are appended after the primary document text. Only a missing (404)
+        index page drops the exhibits; any other failure propagates, so the filing
+        is retried later instead of being stored incomplete.
 
         Args:
             cik: 10-digit zero-padded company CIK.
@@ -511,16 +556,23 @@ class SecEdgarFetcher:
         )
         texts = [_html_to_text(self._get(primary_url).text)]
 
-        index_url = _build_document_url(template, cik, accession_number, "index.json")
+        index_url = _build_document_url(
+            template, cik, accession_number, f"{accession_number}-index.htm"
+        )
+        exhibits: list[str] = []
         try:
-            filing_index = self._get_json(index_url)
+            index_html = self._get(index_url).text
+            exhibits = _select_exhibit_99_documents(index_html, primary_document)
         except requests.HTTPError as error:
+            if error.response is None or error.response.status_code != 404:
+                raise
             logger.warning(f"No filing index for {accession_number}: {error}")
-            filing_index = {"directory": {"item": []}}
 
-        for exhibit in _select_exhibit_99_documents(filing_index, primary_document):
+        for exhibit in exhibits:
             exhibit_url = _build_document_url(template, cik, accession_number, exhibit)
             texts.append(_html_to_text(self._get(exhibit_url).text))
+        if not exhibits:
+            logger.info(f"No Exhibit 99 text in filing {accession_number}.")
 
         return "\n\n".join(text for text in texts if text)
 
@@ -535,8 +587,8 @@ class SecEdgarFetcher:
 
         Filings already stored under ``output_dir`` (matched by document URL) are
         skipped, so an interrupted run resumes where it stopped. Text is written
-        every ``settings.batch_flush_size`` filings; a filing whose documents keep
-        failing is logged and skipped.
+        every ``settings.batch_flush_size`` filings and whenever the run stops, also
+        on an error. A filing whose documents keep failing is logged and skipped.
 
         Args:
             tickers: Instrument tickers to cover.
@@ -549,6 +601,9 @@ class SecEdgarFetcher:
 
         Returns:
             Number of news records written in this run.
+
+        Raises:
+            SecAccessDeniedError: If SEC blocks the client; stored filings are kept.
         """
         start = start_date or config.backtesting.timeframe.start_date
         end = end_date or config.backtesting.timeframe.end_date
@@ -573,28 +628,37 @@ class SecEdgarFetcher:
         logger.info(f"{len(filings)} SEC 8-K filings to download ({start} to {end}).")
 
         written = 0
+        skipped = 0
         batch: list[dict[str, Any]] = []
-        for filing in filings.to_dict(orient="records"):
-            try:
-                filing["content"] = self.fetch_filing_text(
-                    filing["cik"],
-                    filing["accession_number"],
-                    filing["primary_document"],
-                )
-            except (requests.HTTPError, RuntimeError) as error:
-                logger.warning(f"Skipping filing {filing['url']}: {error}")
-                continue
-            batch.append(filing)
-            if len(batch) >= self.settings.batch_flush_size:
-                written += self._flush(batch, destination)
-        written += self._flush(batch, destination)
+        try:
+            for filing in filings.to_dict(orient="records"):
+                try:
+                    filing["content"] = self.fetch_filing_text(
+                        filing["cik"],
+                        filing["accession_number"],
+                        filing["primary_document"],
+                    )
+                except (requests.RequestException, RuntimeError) as error:
+                    logger.warning(f"Skipping filing {filing['url']}: {error}")
+                    skipped += 1
+                    continue
+                batch.append(filing)
+                if len(batch) >= self.settings.batch_flush_size:
+                    written += self._flush(batch, destination)
+        finally:
+            written += self._flush(batch, destination)
 
+        if skipped:
+            logger.error(f"{skipped} SEC 8-K filings failed; rerun to retry them.")
         logger.info(f"Wrote {written} SEC 8-K news records to {destination}.")
         return written
 
     @staticmethod
     def _flush(batch: list[dict[str, Any]], destination: Path) -> int:
-        """Convert buffered filings to news records, write them, and clear the batch.
+        """Convert buffered filings to news records, clear the batch, and write them.
+
+        The batch is cleared first, so a failed write is never repeated by a later
+        flush; its missing filings are downloaded again on the next run.
 
         Args:
             batch: Filing dicts with ``content``; emptied in place.
@@ -606,6 +670,6 @@ class SecEdgarFetcher:
         if not batch:
             return 0
         news = _to_news_records(pd.DataFrame.from_records(batch))
-        _write_partitioned(news, destination)
         batch.clear()
+        _write_partitioned(news, destination)
         return len(news)

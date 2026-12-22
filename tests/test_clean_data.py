@@ -5,6 +5,7 @@ Tests for clean_data preprocessing utilities.
 from datetime import UTC, datetime
 
 import pandas as pd
+import pytest
 
 from analytica_mercator.preprocessing.clean_data import (
     clean_html_content,
@@ -87,6 +88,46 @@ def test_strip_html_fragments():
     assert strip_html_fragments(None) == ""
     snippet = '<p>Shares of <a href="/stock/AAPL#">Apple</a> jumped 5%.</p>'
     assert strip_html_fragments(snippet) == "Shares of Apple jumped 5%."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Margin was < 40% and guidance withdrawn, revenue > $35 billion",
+        "Leverage <3.0x while coverage stayed >5.0x",
+        "Units priced <$10 or >$20 were excluded",
+        "Losses of <(5)% and gains of >2%",
+    ],
+)
+def test_strip_html_fragments_keeps_plain_text_comparisons(text):
+    """Keep text between comparison signs that do not open a tag."""
+    assert strip_html_fragments(text) == text
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        "<b>",
+        "</b>",
+        "<br/>",
+        '<a href="/stock/AAPL#">',
+        "<!-- comment -->",
+        "<!DOCTYPE html>",
+        '<?xml version="1.0"?>',
+        '<ix:nonFraction name="us-gaap:Revenues" scale="6">',
+        "</ix:nonFraction>",
+        '<div\n  class="body"\n  id="main"\n>',
+    ],
+)
+def test_strip_html_fragments_removes_markup(markup):
+    """Replace every supported markup form with a single space."""
+    assert strip_html_fragments(f"before{markup}after") == "before after"
+
+
+def test_strip_html_fragments_mixes_markup_and_comparisons():
+    """Strip tags without consuming a neighbouring comparison sign."""
+    snippet = "<p>Margin was < 40% and <b>revenue</b> > $35 billion</p>"
+    assert strip_html_fragments(snippet) == "Margin was < 40% and revenue > $35 billion"
 
 
 def test_normalize_source_column():

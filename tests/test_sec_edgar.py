@@ -108,7 +108,9 @@ def _make_response(status_code: int, body: dict | None = None) -> MagicMock:
     response = MagicMock(status_code=status_code)
     response.json.return_value = body
     if status_code >= 400:
-        response.raise_for_status.side_effect = requests.HTTPError(str(status_code))
+        response.raise_for_status.side_effect = requests.HTTPError(
+            str(status_code), response=response
+        )
     return response
 
 
@@ -119,7 +121,8 @@ def _make_fetcher(session: MagicMock) -> sec_edgar.SecEdgarFetcher:
 
 def test_get_json_retries_transient_errors_then_succeeds(monkeypatch):
     """Retry 429, network errors and 5xx with backoff until a 200 response."""
-    monkeypatch.setattr(sec_edgar.time, "sleep", lambda seconds: None)
+    delays: list[float] = []
+    monkeypatch.setattr(sec_edgar.time, "sleep", delays.append)
     session = MagicMock()
     session.get.side_effect = [
         _make_response(429),
@@ -132,6 +135,7 @@ def test_get_json_retries_transient_errors_then_succeeds(monkeypatch):
 
     assert result == {"ok": True}
     assert session.get.call_count == 4
+    assert [delay for delay in delays if delay >= 1] == [2, 4, 8]
 
 
 def test_get_json_raises_immediately_on_client_error(monkeypatch):
@@ -142,6 +146,57 @@ def test_get_json_raises_immediately_on_client_error(monkeypatch):
 
     with pytest.raises(requests.HTTPError):
         _make_fetcher(session)._get_json("https://example.test")
+
+    assert session.get.call_count == 1
+
+
+def test_get_spaces_consecutive_requests(monkeypatch):
+    """Keep request starts at least ``1 / max_requests_per_second`` apart."""
+    clock = {"now": 1000.0}
+
+    def advance(seconds: float) -> None:
+        """Move the fake clock forward instead of sleeping."""
+        clock["now"] += seconds
+
+    monkeypatch.setattr(sec_edgar.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(sec_edgar.time, "sleep", advance)
+    request_times: list[float] = []
+
+    def record_request(url: str, timeout: int) -> MagicMock:
+        """Record the fake time of each request."""
+        request_times.append(clock["now"])
+        return _make_response(200)
+
+    session = MagicMock()
+    session.get.side_effect = record_request
+    fetcher = _make_fetcher(session)
+
+    for _ in range(3):
+        fetcher._get("https://example.test")
+
+    interval = 1.0 / config.backtesting.sec_edgar.max_requests_per_second
+    assert request_times == pytest.approx(
+        [1000.0, 1000.0 + interval, 1000.0 + 2 * interval], abs=1e-6
+    )
+
+
+def test_build_default_sends_configured_user_agent(monkeypatch):
+    """Send SEC_USER_AGENT with every request of the default session."""
+    monkeypatch.setattr(sec_edgar, "load_dotenv", lambda: None)
+    monkeypatch.setenv("SEC_USER_AGENT", "AGH Analytica test@agh.edu.pl")
+
+    fetcher = sec_edgar.SecEdgarFetcher.build_default()
+
+    assert fetcher.session.headers["User-Agent"] == "AGH Analytica test@agh.edu.pl"
+
+
+def test_get_raises_access_denied_on_403_without_retrying():
+    """Stop at the first HTTP 403, which SEC uses to block clients."""
+    session = MagicMock()
+    session.get.return_value = _make_response(403)
+
+    with pytest.raises(sec_edgar.SecAccessDeniedError, match="SEC_USER_AGENT"):
+        _make_fetcher(session)._get("https://example.test")
 
     assert session.get.call_count == 1
 
@@ -238,6 +293,60 @@ def test_fetch_filings_returns_empty_frame_when_no_ticker_matches(monkeypatch):
     company_filings.assert_not_called()
 
 
+def test_fetch_filings_fetches_share_classes_once(monkeypatch):
+    """Fetch one filing list per CIK and join the tickers of its share classes."""
+    fetcher, company_filings = _stub_fetcher(monkeypatch)
+    monkeypatch.setattr(
+        fetcher,
+        "fetch_ticker_cik_map",
+        lambda: {"GOOG": "0001652044", "GOOGL": "0001652044"},
+    )
+
+    result = fetcher.fetch_filings(["GOOG", "GOOGL", "GOOG"])
+
+    assert result["ticker"].tolist() == ["GOOG/GOOGL"]
+    assert company_filings.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.HTTPError("404"),
+        requests.exceptions.JSONDecodeError("not json", "<html>", 0),
+        RuntimeError("retries exhausted"),
+        KeyError("filings"),
+    ],
+)
+def test_fetch_filings_skips_failing_company(monkeypatch, caplog, error):
+    """Keep other companies and name the failed one when its filing list fails."""
+    fetcher, company_filings = _stub_fetcher(monkeypatch)
+    working = company_filings.side_effect
+
+    def fail_for_apple(cik: str, start_date: str | None = None) -> pd.DataFrame:
+        """Fail for Apple's CIK, succeed for the rest."""
+        if cik == "0000320193":
+            raise error
+        return working(cik, start_date)
+
+    company_filings.side_effect = fail_for_apple
+
+    result = fetcher.fetch_filings(["AAPL", "BRK.B"])
+
+    assert result["ticker"].tolist() == ["BRK.B"]
+    assert "rerun to retry: AAPL" in caplog.text
+
+
+def test_fetch_filings_stops_when_access_is_denied(monkeypatch):
+    """Stop at the first blocked company instead of requesting the remaining ones."""
+    fetcher, company_filings = _stub_fetcher(monkeypatch)
+    company_filings.side_effect = sec_edgar.SecAccessDeniedError("403")
+
+    with pytest.raises(sec_edgar.SecAccessDeniedError):
+        fetcher.fetch_filings(["AAPL", "BRK.B"])
+
+    assert company_filings.call_count == 1
+
+
 def test_select_archive_pages_keeps_pages_reaching_start_date():
     """Keep archive pages ending on or after start_date; tolerate missing files."""
     submissions = {
@@ -329,24 +438,46 @@ def test_build_document_url_unpads_cik_and_strips_accession_dashes():
     )
 
 
-def test_select_exhibit_99_documents_picks_press_release_html():
-    """Keep Exhibit 99 HTML files; drop the primary document and other exhibits."""
-    filing_index = {
-        "directory": {
-            "item": [
-                {"name": "aapl-20241031.htm"},
-                {"name": "aapl-20241031xex991.htm"},
-                {"name": "ex99-2.html"},
-                {"name": "ex101.htm"},
-                {"name": "ex991.jpg"},
-                {"name": "0000320193-24-000120-index.html"},
-            ]
-        }
-    }
+def _make_index_html(documents: list[tuple[str, str]]) -> str:
+    """Build an EDGAR ``-index.htm`` page from ``(filename, type)`` pairs."""
+    rows = "".join(
+        f'<tr>\n<td scope="row">1</td><td scope="row">Description</td>\n'
+        f'<td scope="row"><a href="/Archives/edgar/data/1/2/{name}">{name}</a></td>'
+        f'<td scope="row">{document_type}</td><td scope="row">100</td></tr>'
+        for name, document_type in documents
+    )
+    return (
+        '<table class="tableFile"><tr><th>Seq</th><th>Description</th>'
+        f"<th>Document</th><th>Type</th><th>Size</th></tr>{rows}</table>"
+    )
 
-    assert sec_edgar._select_exhibit_99_documents(
-        filing_index, "aapl-20241031.htm"
-    ) == ["aapl-20241031xex991.htm", "ex99-2.html"]
+
+def test_select_exhibit_99_documents_uses_declared_type():
+    """Pick Exhibit 99 text documents by type, whatever their filenames are."""
+    index_html = _make_index_html(
+        [
+            ("nvda-20241120.htm", "8-K"),
+            ("q3fy25pr.htm", "EX-99.1"),
+            ("q3fy25cfocommentary.htm", "EX-99.2"),
+            ("ex99-lookalike.htm", "EX-10.1"),
+            ("release.txt", "EX-99"),
+            ("slides.pdf", "EX-99.3"),
+            ("logo.jpg", "GRAPHIC"),
+            ("0001045810-24-000315.txt", "&nbsp;"),
+        ]
+    )
+
+    assert sec_edgar._select_exhibit_99_documents(index_html, "nvda-20241120.htm") == [
+        "q3fy25pr.htm",
+        "q3fy25cfocommentary.htm",
+        "release.txt",
+    ]
+
+
+def test_select_exhibit_99_documents_rejects_page_without_documents():
+    """Raise for a maintenance page instead of reporting no exhibits."""
+    with pytest.raises(RuntimeError, match="no documents"):
+        sec_edgar._select_exhibit_99_documents("<html>Maintenance</html>", "d.htm")
 
 
 def test_build_news_title_lists_only_known_target_items():
@@ -396,38 +527,62 @@ def test_to_news_records_maps_schema_and_drops_empty_content():
     assert len(news.loc[0, "doc_hash"]) == 64
 
 
-def test_fetch_filing_text_appends_exhibit_99_and_survives_missing_index(
-    monkeypatch,
-):
-    """Join primary and Exhibit 99 text; keep the primary text without an index."""
-    archive = "https://www.sec.gov/Archives/edgar/data/320193/000032019324000120/"
-    documents = {
-        archive + "d.htm": "<html><body><p>Item 2.02 filed.</p></body></html>",
-        archive + "ex991.htm": "<html><body><p>Revenue grew 6%.</p></body></html>",
+ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/320193/000032019324000120/"
+INDEX_URL = ARCHIVE_URL + "0000320193-24-000120-index.htm"
+
+
+def _make_archive_fetcher(
+    responses: dict[str, MagicMock],
+) -> sec_edgar.SecEdgarFetcher:
+    """Build a fetcher serving a filing with one press release.
+
+    Args:
+        responses: Fake responses by URL that replace the healthy defaults.
+    """
+    pages = {
+        ARCHIVE_URL + "d.htm": "<html><body><p>Item 2.02 filed.</p></body></html>",
+        ARCHIVE_URL + "pr.htm": "<html><body><p>Revenue grew 6%.</p></body></html>",
+        INDEX_URL: _make_index_html([("d.htm", "8-K"), ("pr.htm", "EX-99.1")]),
     }
-    fetcher = _make_fetcher(MagicMock())
-    monkeypatch.setattr(fetcher, "_get", lambda url: MagicMock(text=documents[url]))
-    monkeypatch.setattr(
-        fetcher,
-        "_get_json",
-        lambda url: {"directory": {"item": [{"name": "d.htm"}, {"name": "ex991.htm"}]}},
+    served = {url: MagicMock(status_code=200, text=text) for url, text in pages.items()}
+    served.update(responses)
+    session = MagicMock()
+    session.get.side_effect = lambda url, timeout: served[url]
+    return _make_fetcher(session)
+
+
+def test_fetch_filing_text_appends_exhibit_99():
+    """Join the primary document text with its press release."""
+    text = _make_archive_fetcher({}).fetch_filing_text(
+        "0000320193", "0000320193-24-000120", "d.htm"
     )
 
-    text = fetcher.fetch_filing_text("0000320193", "0000320193-24-000120", "d.htm")
+    assert text == "Item 2.02 filed.\n\nRevenue grew 6%."
 
-    assert "Item 2.02 filed." in text
-    assert text.index("Item 2.02") < text.index("Revenue grew 6%.")
 
-    def missing_index(url: str) -> dict:
-        """Raise a 404 for the filing index."""
-        raise requests.HTTPError("404")
-
-    monkeypatch.setattr(fetcher, "_get_json", missing_index)
+def test_fetch_filing_text_keeps_primary_text_when_index_is_missing():
+    """Drop only the exhibits when the index page does not exist (404)."""
+    fetcher = _make_archive_fetcher({INDEX_URL: _make_response(404)})
 
     text = fetcher.fetch_filing_text("0000320193", "0000320193-24-000120", "d.htm")
 
-    assert "Item 2.02 filed." in text
-    assert "Revenue" not in text
+    assert text == "Item 2.02 filed."
+
+
+@pytest.mark.parametrize(
+    ("url", "status_code", "error"),
+    [
+        (INDEX_URL, 403, sec_edgar.SecAccessDeniedError),
+        (INDEX_URL, 400, requests.HTTPError),
+        (ARCHIVE_URL + "pr.htm", 404, requests.HTTPError),
+    ],
+)
+def test_fetch_filing_text_never_returns_incomplete_filing(url, status_code, error):
+    """Propagate failures that would silently lose an existing press release."""
+    fetcher = _make_archive_fetcher({url: _make_response(status_code)})
+
+    with pytest.raises(error):
+        fetcher.fetch_filing_text("0000320193", "0000320193-24-000120", "d.htm")
 
 
 def _stub_run_fetcher(monkeypatch) -> sec_edgar.SecEdgarFetcher:
@@ -493,30 +648,145 @@ def test_run_writes_window_filings_and_resumes_without_duplicates(
     assert len(pd.read_parquet(tmp_path)) == 2
 
 
-def test_run_skips_filings_whose_documents_fail(monkeypatch, tmp_path):
-    """Log and skip a filing whose text download fails; write the others."""
+@pytest.mark.parametrize(
+    "error", [requests.HTTPError("404"), RuntimeError("retries exhausted")]
+)
+def test_run_skips_filing_on_any_download_error(monkeypatch, tmp_path, error):
+    """Skip one filing with a missing document or exhausted retries; keep the rest."""
     fetcher = _stub_run_fetcher(monkeypatch)
-
-    def flaky_text(cik: str, accession: str, document: str) -> str:
-        """Fail for one accession number, succeed for the rest."""
-        if accession == "0000320193-24-000001":
-            raise RuntimeError("SEC request failed")
-        return f"Quarterly results for {accession}."
-
-    monkeypatch.setattr(fetcher, "fetch_filing_text", flaky_text)
+    monkeypatch.setattr(
+        fetcher,
+        "fetch_filing_text",
+        MagicMock(side_effect=[error, "Quarterly results."]),
+    )
 
     written = fetcher.run(
         ["AAPL"], start_date="2024-01-01", end_date="2024-12-31", output_dir=tmp_path
     )
 
     assert written == 1
+    assert pd.read_parquet(tmp_path)["content"].tolist() == ["Quarterly results."]
+
+
+def test_run_flushes_full_batches_without_duplicates(monkeypatch, tmp_path):
+    """Store each full batch before the next download, and store it only once."""
+    fetcher = _stub_run_fetcher(monkeypatch)
+    fetcher.settings = fetcher.settings.model_copy(update={"batch_flush_size": 1})
+    stored_before_download: list[int] = []
+
+    def recording_text(cik: str, accession: str, document: str) -> str:
+        """Record how many filings are on disk when a download starts."""
+        stored_before_download.append(len(sec_edgar._load_written_urls(tmp_path)))
+        return f"Quarterly results for {accession}."
+
+    monkeypatch.setattr(fetcher, "fetch_filing_text", recording_text)
+
+    written = fetcher.run(
+        ["AAPL"], start_date="2023-01-01", end_date="2024-12-31", output_dir=tmp_path
+    )
+
+    assert stored_before_download == [0, 1, 2]
+    assert written == 3
+    assert len(pd.read_parquet(tmp_path)) == 3
+
+
+def test_run_passes_start_date_to_company_filings(monkeypatch, tmp_path):
+    """Request archive pages from the caller's start date, not the config default."""
+    fetcher, company_filings = _stub_fetcher(monkeypatch)
+    monkeypatch.setattr(fetcher, "fetch_filing_text", lambda *args: "Results.")
+
+    fetcher.run(
+        ["AAPL"], start_date="2015-01-01", end_date="2024-12-31", output_dir=tmp_path
+    )
+
+    company_filings.assert_called_once_with("0000320193", start_date="2015-01-01")
+
+
+def test_run_flushes_buffer_and_stops_when_access_is_denied(monkeypatch, tmp_path):
+    """Store filings downloaded before an SEC block, then stop requesting."""
+    fetcher = _stub_run_fetcher(monkeypatch)
+    fetch_text = MagicMock(
+        side_effect=["Quarterly results.", sec_edgar.SecAccessDeniedError("403")]
+    )
+    monkeypatch.setattr(fetcher, "fetch_filing_text", fetch_text)
+
+    with pytest.raises(sec_edgar.SecAccessDeniedError):
+        fetcher.run(
+            ["AAPL"],
+            start_date="2023-01-01",
+            end_date="2024-12-31",
+            output_dir=tmp_path,
+        )
+
+    assert fetch_text.call_count == 2
+    assert pd.read_parquet(tmp_path)["content"].tolist() == ["Quarterly results."]
+
+
+def test_run_does_not_repeat_failed_write(monkeypatch, tmp_path):
+    """Write a batch once when storage fails, so no rows can be duplicated."""
+    fetcher = _stub_run_fetcher(monkeypatch)
+    write = MagicMock(side_effect=OSError("No space left on device"))
+    monkeypatch.setattr(sec_edgar, "_write_partitioned", write)
+    monkeypatch.setattr(
+        fetcher, "settings", fetcher.settings.model_copy(update={"batch_flush_size": 2})
+    )
+
+    with pytest.raises(OSError, match="No space"):
+        fetcher.run(
+            ["AAPL"],
+            start_date="2024-01-01",
+            end_date="2024-12-31",
+            output_dir=tmp_path,
+        )
+
+    assert write.call_count == 1
+
+
+def test_write_partitioned_leaves_no_parquet_file_when_interrupted(
+    monkeypatch, tmp_path
+):
+    """Keep a half-written batch out of ``*.parquet`` so later runs can resume."""
+
+    def interrupted_write(self, path, **kwargs) -> None:
+        """Write a truncated file and fail like a full disk."""
+        path.write_bytes(b"PAR1")
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", interrupted_write)
+    news = pd.DataFrame({"date": [pd.Timestamp("2024-02-01", tz="UTC")], "url": ["u"]})
+
+    with pytest.raises(OSError, match="No space"):
+        sec_edgar._write_partitioned(news, tmp_path)
+
+    assert sec_edgar._load_written_urls(tmp_path) == set()
+
+
+def test_html_to_text_keeps_tables_and_inline_words():
+    """Keep table figures, comparison signs and words split by inline tags."""
+    document = (
+        "<html><head><title>Hidden</title><style>p {color: red}</style></head><body>"
+        "<!-- note > hidden --><script>var a = 1;</script><p><b>N</b>et results</p>"
+        "<table><tr><td>Net sales</td><td>$<span>94,930</span></td></tr></table>"
+        "<p>Margin &lt; 40% and revenue &gt; $35 billion.</p></body></html>"
+    )
+
+    assert sec_edgar._html_to_text(document) == (
+        "Net results Net sales $94,930 Margin < 40% and revenue > $35 billion."
+    )
+
+
+def test_html_to_text_reads_plain_text_exhibit():
+    """Drop the SGML header of a ``.txt`` exhibit that has no HTML."""
+    document = "<DOCUMENT>\n<TYPE>EX-99.1\n<TEXT>\nRevenue grew.\n</TEXT>\n</DOCUMENT>"
+
+    assert sec_edgar._html_to_text(document) == "Revenue grew."
 
 
 def test_html_to_text_strips_xbrl_header_and_sgml_wrapper():
     """Drop hidden inline XBRL and SGML exhibit headers; decode HTML entities."""
     inline_xbrl = (
         "<?xml version='1.0' encoding='ASCII'?>\n<html><body>"
-        '<div style="display:none"><ix:header><ix:hidden>us-gaap:CommonStockMember'
+        '<div style="display:none"><ix:header id="h"><ix:hidden>us-gaap:StockMember'
         "</ix:hidden></ix:header></div>"
         "<p>Item 2.02 Results of Operations and Financial Condition.</p>"
         "</body></html>"
