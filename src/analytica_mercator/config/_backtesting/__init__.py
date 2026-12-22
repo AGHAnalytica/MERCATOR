@@ -5,6 +5,7 @@ from .backtesting import (
     HistoricalReplayConfig,
     NewsFilteringConfig,
     PyBrokerStrategyConfig,
+    SecEdgarConfig,
     TimeframeConfig,
     XfinlinkConfig,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "HistoricalReplayConfig",
     "NewsFilteringConfig",
     "PyBrokerStrategyConfig",
+    "SecEdgarConfig",
     "TimeframeConfig",
     "XfinlinkConfig",
 ]

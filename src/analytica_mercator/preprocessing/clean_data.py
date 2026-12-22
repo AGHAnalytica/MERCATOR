@@ -16,7 +16,9 @@ logger = logging.getLogger(__name__)
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _NON_ALNUM_RE = re.compile(r"\W+")
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
+# Markup requires a letter, "/", "!" or "?" right after "<", so comparisons in plain
+# text ("margin < 40%, revenue > $35 billion") are not mistaken for tags.
+_HTML_TAG_RE = re.compile(r"<[A-Za-z/!?][^>]*>")
 MIN_ARTICLE_LENGTH = int(config.hyperparams.scraping.min_article_length)
 
 
@@ -80,6 +82,8 @@ def clean_html_content(raw_html: str) -> str:
 
 def strip_html_fragments(raw_html: str) -> str:
     """Fast regex-based HTML tag stripper for pre-extracted HTML snippets/fragments.
+
+    Comparison signs in plain text (``"< 40%"``) are preserved.
 
     Args:
         raw_html: HTML fragment or plain text string.

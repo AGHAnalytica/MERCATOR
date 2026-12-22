@@ -20,6 +20,10 @@ from analytica_mercator.preprocessing.clean_data import (
 
 logger = logging.getLogger(__name__)
 
+# Providers whose records are inherently company-scoped (e.g. SEC filings), so
+# relevance does not depend on an explicit ticker mention in the text.
+COMPANY_SCOPED_PROVIDERS = frozenset({"sec_edgar"})
+
 SPAM_PATTERNS = [
     re.compile(
         r"^\d+\s+(stocks|biggest movers|gainers|losers|price target changes|"
@@ -245,7 +249,8 @@ def filter_historical_news(
         index=df.index,
         dtype=bool,
     )
-    mask_relevant = has_target | is_macro
+    is_company_scoped = df["provider"].isin(COMPANY_SCOPED_PROVIDERS)
+    mask_relevant = has_target | is_macro | is_company_scoped
     irrelevant_dropped = int((~mask_relevant).sum())
     df = df[mask_relevant].copy()
     logger.info(f"Irrelevant non-target articles dropped: {irrelevant_dropped:,}")
