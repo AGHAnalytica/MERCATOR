@@ -143,7 +143,7 @@ flowchart LR
 | :--- | :--- |
 | `analytica_mercator.config` | Pydantic-validated YAML config singleton (`paths`, `hyperparams`, `instruments`, `severity`, `sources`, `backtesting`). |
 | `analytica_mercator.core` | `BaseAnalyzer` (OpenAI Structured Outputs + Tenacity backoff + `_parallel_map`), pure `severity_models`, `parquet_io`, `logging_config`. |
-| `analytica_mercator.scraping` | `BaseScraper` (RFC 9309 `robots.txt`, `Crawl-delay`, `aiohttp` async fetch, Parquet URL/hash dedup) and 6 publisher scrapers orchestrated by `scrape_runner.py`. |
+| `analytica_mercator.scraping` | `BaseScraper` (RFC 9309 `robots.txt`, `Crawl-delay`, `aiohttp` async fetch, Parquet URL/hash dedup), config-driven `RSSScraper` & `HTMLHubScraper` engines, and custom/API subclasses orchestrated by `scrape_runner.py`. |
 | `analytica_mercator.preprocessing` | Text/HTML cleaning (`clean_data.py`), LLM event extraction (`TopicExtractor`), rolling Parquet cache (`FeatureStore`), and once-per-article orchestration (`FeatureIngestor`). |
 | `analytica_mercator.prompts` | Centralized system prompt templates (`topic_extraction`, `instrument_trends`, `instrument_summary`, `global_trends`, `macro_overlay`). |
 | `analytica_mercator.upper_path` | `UpperPathAnalyzer` — LLM topic-to-instrument mapping (5-point sentiment) and deterministic multi-variant scoring (`score_variants`). |

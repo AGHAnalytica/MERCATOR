@@ -12,7 +12,15 @@ import yaml
 from pydantic import ValidationError
 
 from analytica_mercator.config import SourceEntry, config, load_sources
-from analytica_mercator.scraping import BaseScraper, SourceNotAllowedError
+from analytica_mercator.config._hyperparams.scraping import (
+    HTMLHubScraperConfig,
+    RSSScraperConfig,
+)
+from analytica_mercator.scraping import (
+    BaseScraper,
+    HTMLHubScraper,
+    SourceNotAllowedError,
+)
 from tests.helpers import make_source_entry
 
 ARTICLE_TARGET_HOSTS = {
@@ -23,16 +31,14 @@ ARTICLE_TARGET_HOSTS = {
 
 
 def _configured_scraping_hosts() -> set[str]:
-    """Collect all hostnames configured across scraping feeds and hubs."""
-    scraping_cfg = config.hyperparams.scraping
-    configured_urls = [
-        *scraping_cfg.cnbc_rss_feeds,
-        *scraping_cfg.apnews_hub_urls,
-        *scraping_cfg.bbc_rss_feeds,
-        *scraping_cfg.marketwatch_rss_feeds,
-        *scraping_cfg.pap_biznes_rss_feeds,
-        *scraping_cfg.bankier_rss_feeds,
-    ]
+    """Collect all hostnames configured across declarative scraper sources."""
+    configured_urls: list[str] = []
+    for source_cfg in config.hyperparams.scraping.sources.values():
+        if isinstance(source_cfg, RSSScraperConfig):
+            configured_urls.extend(source_cfg.rss_feeds)
+        elif isinstance(source_cfg, HTMLHubScraperConfig):
+            configured_urls.append(source_cfg.base_url)
+            configured_urls.extend(source_cfg.hub_urls)
     return {BaseScraper._extract_hostname(url) for url in configured_urls} | (
         ARTICLE_TARGET_HOSTS
     )
@@ -342,9 +348,39 @@ def test_rss_pipeline_rejects_feed_before_fetching(
     registry = {} if status is None else {hostname: _entry(hostname, status)}
     scraper = _make_scraper(tmp_path, registry)
     scraper.fetch_html = MagicMock()
+    scraper.session.get = MagicMock()
 
     with pytest.raises(SourceNotAllowedError, match=hostname):
         scraper._run_rss_pipeline([f"https://{hostname}/feed.xml"], "Example")
+
+    scraper.fetch_html.assert_not_called()
+    scraper.session.get.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("hostname", "status"),
+    [
+        ("missing.example", None),
+        ("blocked.example", "forbidden"),
+    ],
+)
+def test_html_hub_scraper_rejects_hub_before_fetching(
+    tmp_path: Path, hostname: str, status: str | None
+) -> None:
+    """Reject unregistered or non-allowed HTML hubs before calling ``fetch_html``."""
+    registry = {} if status is None else {hostname: _entry(hostname, status)}
+    scraper = HTMLHubScraper(
+        source_name="ExampleHub",
+        base_url=f"https://{hostname}",
+        hub_urls=[f"https://{hostname}/business"],
+        history_file=str(tmp_path / "history.parquet"),
+        source_registry=registry,
+    )
+    scraper.fetch_html = MagicMock()
+    scraper.session.get = MagicMock()
+
+    with pytest.raises(SourceNotAllowedError, match=hostname):
+        scraper.run()
 
     scraper.fetch_html.assert_not_called()
     scraper.session.get.assert_not_called()

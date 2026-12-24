@@ -28,7 +28,9 @@ hyperparams:
 
   # ----------------------------------------------------------------------------
   # 2. Live News Scrapers (ScrapingHyperparams)
-  # Controls APNewsScraper, BBCScraper, CNBCScraper, and BaseScraper deduplication.
+  # Controls generic RSSScraper, HTMLHubScraper, custom/API engines, and
+  # BaseScraper deduplication. Add new RSS or HTML hub publishers directly under
+  # `sources` without creating per-website Python classes.
   # ----------------------------------------------------------------------------
   scraping:
     min_article_length: 200           # Minimum character length of extracted article body; shorter items are dropped
@@ -38,25 +40,67 @@ hyperparams:
     max_concurrent: 15                # Max simultaneous aiohttp connections in BaseScraper.fetch_urls_concurrently()
     request_timeout: 15               # HTTP client timeout in seconds
     user_agent: "AGH_Analytica_scraper/1.0 (contact: agh_analytica@gmail.com)"
-    apnews_base_url: "https://apnews.com"
-    apnews_hub_urls:                  # AP News category hub pages scanned for article links
-      - "https://apnews.com/hub/business"
-      - "https://apnews.com/hub/climate-and-environment"
-    bbc_rss_feeds:                    # BBC News RSS XML feeds
-      - "http://feeds.bbci.co.uk/news/business/rss.xml"
-      - "http://feeds.bbci.co.uk/news/science_and_environment/rss.xml"
-    cnbc_rss_feeds:                   # CNBC RSS XML feeds (CNBC Pro paywalled links are filtered out automatically)
-      - "https://www.cnbc.com/id/19836768/device/rss/rss.html"
-      - "https://www.cnbc.com/id/10000664/device/rss/rss.html"
-    bankier_rss_feeds:
-      - "https://www.bankier.pl/rss/wiadomosci.xml"
-      - "https://www.bankier.pl/rss/gielda.xml"
-    pap_biznes_rss_feeds:
-      - "https://biznes.pap.pl/rss"
-    marketwatch_rss_feeds:
-      - "https://feeds.content.dowjones.io/public/rss/mw_topstories"
-      - "https://feeds.content.dowjones.io/public/rss/mw_marketpulse"
-      - "https://feeds.content.dowjones.io/public/rss/mw_realtimeheadlines"
+    # Declarative live scraper definitions dispatched automatically by run_real_scrapers().
+    # Supported types:
+    #   - type: "rss"      -> RSSScraper (rss_feeds, exclude_url_patterns, strip_query_string, fetch_full_article)
+    #   - type: "html_hub" -> HTMLHubScraper (base_url, hub_urls, article_url_pattern, title_meta_property, date_meta_property)
+    #   - type: "api" | "custom" -> registered BaseScraper subclass (scraper_class: "<registry_key>" or "analytica_mercator.<mod>:<Class>", options: {...})
+    # Optional per-source overrides: enabled, min_content_length, fetch_delay, max_concurrent.
+    # Remember to also add the publisher's credibility weight in configs/sources.yaml.
+    sources:
+      cnbc:
+        type: "rss"
+        enabled: true
+        source_name: "CNBC"
+        rss_feeds:
+          - "https://www.cnbc.com/id/19836768/device/rss/rss.html"
+          - "https://www.cnbc.com/id/10000664/device/rss/rss.html"
+        exclude_url_patterns:
+          - "cnbc.com/pro/"
+      apnews:
+        type: "html_hub"
+        enabled: true
+        source_name: "AP News"
+        base_url: "https://apnews.com"
+        hub_urls:
+          - "https://apnews.com/hub/business"
+          - "https://apnews.com/hub/climate-and-environment"
+        article_url_pattern: "/article/"
+      bbc:
+        type: "rss"
+        enabled: true
+        source_name: "BBC"
+        rss_feeds:
+          - "http://feeds.bbci.co.uk/news/business/rss.xml"
+          - "http://feeds.bbci.co.uk/news/science_and_environment/rss.xml"
+        exclude_url_patterns:
+          - "/av/"
+          - "bbc.co.uk/sounds"
+      pap_biznes:
+        type: "rss"
+        enabled: true
+        source_name: "PAP Biznes"
+        rss_feeds:
+          - "https://biznes.pap.pl/rss"
+        fetch_full_article: false
+      marketwatch:
+        type: "rss"
+        enabled: true
+        source_name: "MarketWatch"
+        rss_feeds:
+          - "https://feeds.content.dowjones.io/public/rss/mw_topstories"
+          - "https://feeds.content.dowjones.io/public/rss/mw_marketpulse"
+          - "https://feeds.content.dowjones.io/public/rss/mw_realtimeheadlines"
+        strip_query_string: true
+        fetch_full_article: false
+      bankier:
+        type: "rss"
+        enabled: true
+        source_name: "Bankier.pl"
+        rss_feeds:
+          - "https://www.bankier.pl/rss/wiadomosci.xml"
+          - "https://www.bankier.pl/rss/gielda.xml"
+        strip_query_string: true
 
   # ----------------------------------------------------------------------------
   # 3. Lower Path — Macro Clustering & Climate Intensity (LowerPathHyperparams)
