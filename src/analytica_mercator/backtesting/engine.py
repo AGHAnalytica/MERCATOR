@@ -168,6 +168,8 @@ class PyBrokerBacktester:
                 long_candidates.append((conf, ctx))
             elif sig_dir < 0 and allow_short and not has_short:
                 short_candidates.append((conf, ctx))
+            # TODO(issue-43): Rebalance open positions when
+            # abs(target_weight - current_weight) > cfg.hysteresis_band.
 
         long_candidates.sort(key=lambda item: item[0], reverse=True)
         for conf, ctx in long_candidates:

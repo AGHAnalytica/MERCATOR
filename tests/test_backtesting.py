@@ -2,6 +2,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
+import pytest
+from pydantic import ValidationError
 
 from analytica_mercator.backtesting import (
     PYBROKER_PANEL_COLUMNS,
@@ -1081,3 +1083,16 @@ def test_filter_historical_news_multi_provider_cross_deduplication(tmp_path):
     assert len(filtered) == 2
     assert set(filtered["provider"]) == {"alpaca", "ibkr"}
     assert set(filtered["source"]) == {"Benzinga", "Briefing.com"}
+
+
+def test_pybroker_strategy_config_hysteresis_band_bounds():
+    """Verify ``hysteresis_band`` default and [0.0, 1.0] validation bounds."""
+    default_cfg = PyBrokerStrategyConfig()
+    assert default_cfg.hysteresis_band == pytest.approx(0.02)
+    assert PyBrokerStrategyConfig(hysteresis_band=0.0).hysteresis_band == 0.0
+    assert PyBrokerStrategyConfig(hysteresis_band=1.0).hysteresis_band == 1.0
+
+    with pytest.raises(ValidationError):
+        PyBrokerStrategyConfig(hysteresis_band=-0.01)
+    with pytest.raises(ValidationError):
+        PyBrokerStrategyConfig(hysteresis_band=1.01)
