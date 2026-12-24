@@ -13,5 +13,6 @@ sources:
   "Bankier.pl": 0.7
   "MarketWatch": 0.7
   "Yahoo Finance": 0.6
+  "Nasdaq": 0.55
   "Seeking Alpha": 0.4
   "Motley Fool": 0.3
