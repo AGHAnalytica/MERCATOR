@@ -3,6 +3,7 @@ variant severity scoring.
 """
 
 import logging
+import threading
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -61,6 +62,7 @@ class UpperPathAnalyzer(BaseAnalyzer):
             self.available_instruments,
         ) = load_instrument_universe(instruments_path, group=group)
         self._mapping_failures: list[str] = []
+        self._failures_lock = threading.Lock()
 
     @classmethod
     def build_default(cls, group: str | None = None) -> "UpperPathAnalyzer":
@@ -270,9 +272,11 @@ class UpperPathAnalyzer(BaseAnalyzer):
         return pd.DataFrame(rows)
 
     def _window_frame(self, mapped_df: pd.DataFrame, hours: float) -> pd.DataFrame:
-        """Filter ``mapped_df`` to rows within ``hours`` of ``self.current_time``."""
+        """Filter ``mapped_df`` to ``[current_time - hours, current_time]``."""
         cutoff = self.current_time - pd.Timedelta(hours=float(hours))
-        return mapped_df[mapped_df["date"] >= cutoff]
+        return mapped_df[
+            (mapped_df["date"] >= cutoff) & (mapped_df["date"] <= self.current_time)
+        ]
 
     @staticmethod
     def _variant_context(window_df: pd.DataFrame) -> dict[str, float]:
@@ -387,7 +391,12 @@ class UpperPathAnalyzer(BaseAnalyzer):
 
         except Exception as e:
             logger.error(f"Mapping failed for '{topic_name}': {e}")
-            self._mapping_failures.append(topic_name or "?")
+            lock = getattr(self, "_failures_lock", None)
+            if lock is not None:
+                with lock:
+                    self._mapping_failures.append(topic_name or "?")
+            else:
+                self._mapping_failures.append(topic_name or "?")
             return []
 
     def _calculate_instrument_severity(

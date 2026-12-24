@@ -9,6 +9,7 @@ import logging
 import os
 import time
 import uuid
+from typing import Any
 
 import pandas as pd
 import requests
@@ -25,7 +26,7 @@ load_dotenv(override=True)
 DEFAULT_OUTPUT_DIR = str(config.paths.historical.raw_news_dir("alpaca"))
 
 
-def _flush_batch_to_parquet(records: list[dict], output_dir: str) -> None:
+def _flush_batch_to_parquet(records: list[dict[str, Any]], output_dir: str) -> None:
     """
     Write a batch of collected records into Hive-partitioned Parquet files.
 
@@ -142,7 +143,7 @@ class AlpacaNewsFetcher:
             "APCA-API-KEY-ID": api_key,
             "APCA-API-SECRET-KEY": api_secret,
         }
-        params: dict[str, object] = {
+        params: dict[str, Any] = {
             "start": start_rfc,
             "end": end_rfc,
             "sort": "asc",
@@ -151,7 +152,7 @@ class AlpacaNewsFetcher:
             "exclude_contentless": True,
         }
 
-        collected_records: list[dict] = []
+        collected_records: list[dict[str, Any]] = []
         page_token: str | None = None
         total_fetched = 0
         max_retries = int(alpaca_cfg.max_retries)

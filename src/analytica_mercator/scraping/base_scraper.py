@@ -5,6 +5,7 @@ import html
 import logging
 import os
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
@@ -246,7 +247,16 @@ class BaseScraper(ABC):
             parent = os.path.dirname(self.history_file)
             if parent:
                 os.makedirs(parent, exist_ok=True)
-            self.history_df.to_parquet(self.history_file, index=False)
+            basename = os.path.basename(self.history_file)
+            tmp_name = f".{basename}.{uuid.uuid4().hex[:8]}.tmp"
+            tmp_path = os.path.join(parent, tmp_name) if parent else tmp_name
+            try:
+                self.history_df.to_parquet(tmp_path, index=False, engine="pyarrow")
+                os.replace(tmp_path, self.history_file)
+            except Exception:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+                raise
             logger.info(f"Successfully saved history cache to {self.history_file}.")
         except Exception as e:
             logger.error(f"Error saving historical database to Parquet: {e}")
@@ -575,7 +585,7 @@ class BaseScraper(ABC):
             response = self.session.get(robots_url, **request_kwargs)
         except requests.exceptions.RequestException as e:
             logger.warning(f"Could not fetch robots.txt for {host}: {e}")
-            parser.disallow_all = True
+            parser.disallow_all = True  # type: ignore[attr-defined]
         else:
             if 200 <= response.status_code < 300:
                 parser.parse(response.text.splitlines())
@@ -590,7 +600,7 @@ class BaseScraper(ABC):
                     f"robots.txt for {host} returned {response.status_code}; "
                     "disallowing all URLs."
                 )
-                parser.disallow_all = True
+                parser.disallow_all = True  # type: ignore[attr-defined]
 
         self._robots_parsers[host] = parser
         return parser

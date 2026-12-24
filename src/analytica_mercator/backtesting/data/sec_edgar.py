@@ -12,7 +12,7 @@ import re
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 import requests
@@ -437,7 +437,7 @@ class SecEdgarFetcher:
         Returns:
             Parsed JSON response body.
         """
-        return self._get(url).json()
+        return cast(dict[str, Any], self._get(url).json())
 
     def fetch_ticker_cik_map(self) -> dict[str, str]:
         """Download SEC ``company_tickers.json`` and map tickers to padded CIKs.

@@ -2,6 +2,7 @@
 
 import json
 import os
+import uuid
 from collections.abc import Sequence
 
 import numpy as np
@@ -68,7 +69,10 @@ def read_raw_parquet(path: str, columns: Sequence[str]) -> pd.DataFrame:
 
 
 def write_raw_parquet(df: pd.DataFrame, path: str, columns: Sequence[str]) -> None:
-    """Write ``df`` reindexed to ``columns`` into a Parquet file, creating directories.
+    """Atomically write ``df`` reindexed to ``columns`` into a Parquet file.
+
+    Writes to a sibling temporary file and replaces ``path`` via :func:`os.replace`
+    so an interrupted process cannot leave a corrupted Parquet file on disk.
 
     Args:
         df: DataFrame to persist.
@@ -78,4 +82,15 @@ def write_raw_parquet(df: pd.DataFrame, path: str, columns: Sequence[str]) -> No
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    df.reindex(columns=list(columns)).to_parquet(path, index=False, engine="pyarrow")
+    basename = os.path.basename(path)
+    tmp_name = f".{basename}.{uuid.uuid4().hex[:8]}.tmp"
+    tmp_path = os.path.join(parent, tmp_name) if parent else tmp_name
+    try:
+        df.reindex(columns=list(columns)).to_parquet(
+            tmp_path, index=False, engine="pyarrow"
+        )
+        os.replace(tmp_path, path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise

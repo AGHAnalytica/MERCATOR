@@ -38,19 +38,24 @@ def _load_yaml_section(filename: str, section_key: str) -> dict[str, Any]:
         return {}
     with open(file_path, encoding="utf-8") as f:
         raw = yaml.safe_load(f) or {}
-    return raw.get(section_key, raw)
+    if not isinstance(raw, dict):
+        return {}
+    section = raw.get(section_key, raw)
+    return dict(section) if isinstance(section, dict) else {}
 
 
 def _load_config() -> Config:
     """Instantiate the global Config object from the repository YAML files."""
-    return Config(
-        paths=_load_yaml_section("paths.yaml", "paths"),
-        hyperparams=_load_yaml_section("hyperparameters.yaml", "hyperparams"),
-        severity=_load_yaml_section("severity.yaml", "severity"),
-        backtesting=_load_yaml_section("backtesting.yaml", "backtesting"),
-        sources=_load_yaml_section("sources.yaml", "sources"),
-        source_registry=load_sources(_YAML_DIR / "source_registry.yaml"),
-        instruments=_load_yaml_section("instruments.yaml", "instruments"),
+    return Config.model_validate(
+        {
+            "paths": _load_yaml_section("paths.yaml", "paths"),
+            "hyperparams": _load_yaml_section("hyperparameters.yaml", "hyperparams"),
+            "severity": _load_yaml_section("severity.yaml", "severity"),
+            "backtesting": _load_yaml_section("backtesting.yaml", "backtesting"),
+            "sources": _load_yaml_section("sources.yaml", "sources"),
+            "source_registry": load_sources(_YAML_DIR / "source_registry.yaml"),
+            "instruments": _load_yaml_section("instruments.yaml", "instruments"),
+        }
     )
 
 

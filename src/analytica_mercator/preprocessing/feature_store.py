@@ -3,6 +3,7 @@
 import logging
 import os
 from datetime import UTC, datetime
+from typing import Any
 
 import pandas as pd
 
@@ -188,7 +189,7 @@ class FeatureStore:
         if window_df is None or window_df.empty:
             return pd.DataFrame(columns=out_cols)
 
-        rows: list[dict] = []
+        rows: list[dict[str, Any]] = []
         for r in window_df.to_dict(orient="records"):
             impacts = r.get("impacts")
             if not isinstance(impacts, list):

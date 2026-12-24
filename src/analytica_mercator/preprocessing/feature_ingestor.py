@@ -46,6 +46,7 @@ class FeatureIngestor:
             source_weights if source_weights is not None else dict(config.sources)
         )
         self.default_source_weight = float(default_source_weight)
+        self._empty_doc_hashes: set[str] = set()
 
     @classmethod
     def build_default(cls) -> "FeatureIngestor":
@@ -76,7 +77,7 @@ class FeatureIngestor:
 
         articles = normalize_source_column(articles_df)
 
-        known = self.store.known_doc_hashes()
+        known = self.store.known_doc_hashes() | self._empty_doc_hashes
         fresh = articles[~articles["doc_hash"].astype(str).isin(known)]
         if fresh.empty:
             logger.info(
@@ -90,9 +91,14 @@ class FeatureIngestor:
         )
 
         topics = self.extractor.extract_topics(fresh)
+        fresh_hashes = set(fresh["doc_hash"].dropna().astype(str))
         if topics.empty:
+            self._empty_doc_hashes.update(fresh_hashes)
             logger.info("Ingest: new articles produced no topics.")
             return 0
+
+        extracted_hashes = set(topics["doc_hash"].dropna().astype(str))
+        self._empty_doc_hashes.update(fresh_hashes - extracted_hashes)
 
         enriched = self._enrich(topics, fresh)
         enriched["embedding"] = self._embed(enriched)

@@ -35,6 +35,12 @@ jobs:
       - name: Run Ruff linter
         run: uv run ruff check src tests scripts
 
+      - name: Run Mypy strict type check
+        run: uv run mypy src
+
+      - name: Build Sphinx API documentation
+        run: uv run sphinx-build -b html -E -W docs/source docs/build/html
+
       - name: Run offline unit tests with coverage
         env:
           OPENAI_API_KEY: "ci-offline-test-key"

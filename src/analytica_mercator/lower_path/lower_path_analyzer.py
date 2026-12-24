@@ -65,8 +65,12 @@ class LowerPathAnalyzer(BaseAnalyzer):
         model_name = str(config.hyperparams.models.embedding)
         for i in range(0, len(texts), chunk_size):
             chunk = texts[i : i + chunk_size]
-            response = self.client.embeddings.create(input=chunk, model=model_name)
-            embeddings.extend([item.embedding for item in response.data])
+            for attempt in self._build_retrying():
+                with attempt:
+                    response = self.client.embeddings.create(
+                        input=chunk, model=model_name
+                    )
+                    embeddings.extend([item.embedding for item in response.data])
         return embeddings
 
     # Keep private alias for backward compatibility with existing tests/mocks

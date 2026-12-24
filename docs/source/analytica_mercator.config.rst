@@ -4,6 +4,14 @@ analytica\_mercator.config package
 Submodules
 ----------
 
+analytica\_mercator.config.\_config module
+------------------------------------------
+
+.. automodule:: analytica_mercator.config._config
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 analytica\_mercator.config.\_backtesting.backtesting module
 -----------------------------------------------------------
 

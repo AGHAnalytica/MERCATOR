@@ -7,7 +7,9 @@ to guarantee clean A/B/n attribution across variants.
 """
 
 import math
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -26,7 +28,7 @@ REQUIRED_COLUMNS = ("date", "source_name", "sentiment", "source_weight")
 _MACRO_DEFAULTS: dict[str, float] = {"half_life_hours": 18.0}
 
 
-def _get_param(params: dict, key: str) -> float:
+def _get_param(params: Mapping[str, Any], key: str) -> float:
     """Extract a float hyperparameter from ``params`` with fallback to ``_DEFAULTS``."""
     return float(params.get(key, _DEFAULTS[key]))
 
@@ -44,7 +46,10 @@ def _decay(
 
 
 def severity_baseline(
-    group: pd.DataFrame, params: dict, now: datetime, context: dict | None = None
+    group: pd.DataFrame,
+    params: Mapping[str, Any],
+    now: datetime,
+    context: Mapping[str, Any] | None = None,
 ) -> float:
     """Compute control severity as $\\tanh(\\kappa \\sum w_i s_i e^{-\\lambda \\Delta
     t_i}) \\in [-1, 1]$.
@@ -69,7 +74,10 @@ def severity_baseline(
 
 
 def severity_dcim(
-    group: pd.DataFrame, params: dict, now: datetime, context: dict | None = None
+    group: pd.DataFrame,
+    params: Mapping[str, Any],
+    now: datetime,
+    context: Mapping[str, Any] | None = None,
 ) -> float:
     """Compute 5-phase Directional Confirmed Impact Model (DCIM) severity in ``[-1.0,
     1.0]``.
@@ -160,7 +168,10 @@ def severity_dcim(
 
 
 def severity_abnormal_volume(
-    group: pd.DataFrame, params: dict, now: datetime, context: dict | None = None
+    group: pd.DataFrame,
+    params: Mapping[str, Any],
+    now: datetime,
+    context: Mapping[str, Any] | None = None,
 ) -> float:
     """Compute volume-driven severity where magnitude reflects excess coverage over
     baseline.
@@ -205,14 +216,18 @@ SEVERITY_REGISTRY = {
 
 
 def macro_severity_count(
-    group: pd.DataFrame, params: dict | None = None, now: datetime | None = None
+    group: pd.DataFrame,
+    params: Mapping[str, Any] | None = None,
+    now: datetime | None = None,
 ) -> float:
     """Compute unsigned macro cluster intensity as the raw topic count $N$."""
     return float(len(group))
 
 
 def macro_severity_decayed(
-    group: pd.DataFrame, params: dict | None = None, now: datetime | None = None
+    group: pd.DataFrame,
+    params: Mapping[str, Any] | None = None,
+    now: datetime | None = None,
 ) -> float:
     """Compute unsigned macro cluster intensity as $\\sum w_i e^{-\\lambda \\Delta
     t_i}$.

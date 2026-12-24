@@ -78,8 +78,8 @@ class PyBrokerStrategyConfig(BaseModel):
     max_long_positions: int = 10
     max_short_positions: int = 10
     allow_short: bool = False
-    buy_delay: int = 1
-    sell_delay: int = 1
+    buy_delay: int = Field(default=1, ge=0)
+    sell_delay: int = Field(default=1, ge=0)
     holding_period_bars: int = 2
     min_confidence: float = 0.15
     position_sizing: str = "confidence"
@@ -105,6 +105,8 @@ class HistoricalReplayConfig(BaseModel):
     tick_frequency: str = "1D"
     decision_hour_utc: int = 21
     decision_minute_utc: int = 0
+    decision_timezone: str = "UTC"
+    signal_flush_every: int = Field(default=50, ge=1)
     retain_window_hours: float = 1_000_000.0
     skip_empty_windows: bool = True
 

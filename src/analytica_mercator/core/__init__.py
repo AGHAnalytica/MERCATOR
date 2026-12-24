@@ -2,6 +2,7 @@
 
 from .base_analyzer import (
     BaseAnalyzer,
+    _is_transient_openai_error,
     _is_transient_rate_limit,
     load_instrument_universe,
 )
@@ -25,6 +26,7 @@ from .severity_models import (
 
 __all__ = [
     "BaseAnalyzer",
+    "_is_transient_openai_error",
     "_is_transient_rate_limit",
     "load_instrument_universe",
     "setup_logging",

@@ -79,6 +79,7 @@ class TickRunner:
         now: datetime | None = None,
         *,
         source_df: pd.DataFrame | None = None,
+        defer_log_flush: bool = False,
     ) -> pd.DataFrame:
         """Execute one tick and persist all generated variant signals to :attr:`log`.
 
@@ -86,6 +87,8 @@ class TickRunner:
             now: Reference UTC timestamp for windowing and time decay.
             source_df: Optional pre-loaded FeatureStore DataFrame to slice in memory
                 (avoids repeated Parquet reads and JSON deserialization during replay).
+            defer_log_flush: If ``True``, buffer signal rows inside :attr:`log` until
+                the caller explicitly invokes :meth:`SignalLog.flush`.
 
         Returns:
             DataFrame of all signals emitted during this tick, or an empty DataFrame
@@ -145,7 +148,7 @@ class TickRunner:
             return pd.DataFrame()
 
         all_signals = pd.concat(parts, ignore_index=True)
-        n = self.log.append(all_signals)
+        n = self.log.append(all_signals, defer_flush=defer_log_flush)
         actionable = int((all_signals["signal"] != "NEUTRAL").sum())
         logger.info(
             f"Tick {tick_id[:8]}: logged {n} signal(s) across "

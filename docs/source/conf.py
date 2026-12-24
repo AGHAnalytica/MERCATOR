@@ -32,4 +32,22 @@ exclude_patterns = []
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 
 html_theme = "alabaster"
-html_static_path = ["_static"]
+html_static_path = []
+
+
+def _resolve_builtin_type_xref(app, doctree) -> None:
+    """Prevent builtin ``type[...]`` annotations from colliding with ``.type`` fields."""
+    from sphinx import addnodes
+
+    for node in doctree.findall(addnodes.pending_xref):
+        if (
+            node.get("refdomain") == "py"
+            and node.get("reftype") in ("class", "obj")
+            and node.get("reftarget") == "type"
+        ):
+            node["reftarget"] = "builtins.type"
+
+
+def setup(app) -> None:
+    """Register Sphinx event hooks for clean offline documentation builds."""
+    app.connect("doctree-read", _resolve_builtin_type_xref)

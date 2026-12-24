@@ -5,6 +5,7 @@ import logging
 import re
 import unicodedata
 from datetime import UTC, datetime
+from typing import cast
 
 import dateparser
 import pandas as pd
@@ -38,7 +39,7 @@ def normalize_date_to_utc(raw_date_str: str) -> datetime | None:
         raw_date_str, settings={"TIMEZONE": "UTC", "RETURN_AS_TIMEZONE_AWARE": True}
     )
     if parsed_date:
-        return parsed_date.astimezone(UTC)
+        return cast(datetime, parsed_date.astimezone(UTC))
     return None
 
 

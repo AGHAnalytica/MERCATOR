@@ -93,3 +93,20 @@ def test_load_missing_file_is_empty(tmp_path):
     out = log.load()
     assert out.empty
     assert list(out.columns) == SignalLog.COLUMNS
+
+
+def test_deferred_flush_buffers_until_explicit_flush(tmp_path):
+    log = _log(tmp_path)
+    assert log.flush() == 0
+
+    log.append(_rows("tick-1", instrument="AAPL"), defer_flush=True)
+    log.append(_rows("tick-2", instrument="MSFT"), defer_flush=True)
+    assert log.buffered_count == 2
+    assert log.load().empty  # Not persisted to disk yet
+
+    flushed = log.flush()
+    assert flushed == 2
+    assert log.buffered_count == 0
+    persisted = log.load()
+    assert len(persisted) == 2
+    assert set(persisted["instrument"]) == {"AAPL", "MSFT"}

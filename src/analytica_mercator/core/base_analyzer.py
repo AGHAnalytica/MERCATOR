@@ -14,7 +14,13 @@ from pathlib import Path
 from typing import TypeVar
 
 import pandas as pd
-from openai import OpenAI, RateLimitError
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    InternalServerError,
+    OpenAI,
+    RateLimitError,
+)
 from pydantic import BaseModel
 from tenacity import (
     Retrying,
@@ -62,6 +68,17 @@ def _is_transient_rate_limit(exception: BaseException) -> bool:
         )
         return False
     return True
+
+
+def _is_transient_openai_error(exception: BaseException) -> bool:
+    """Return True for retryable OpenAI rate-limit, timeout, connection, or 5xx
+    errors.
+    """
+    if isinstance(exception, RateLimitError):
+        return _is_transient_rate_limit(exception)
+    return isinstance(
+        exception, (APITimeoutError, APIConnectionError, InternalServerError)
+    )
 
 
 def load_instrument_universe(
@@ -142,21 +159,10 @@ class BaseAnalyzer:
             else float(config.hyperparams.models.request_delay)
         )
 
-    def _call_openai_api_with_retry(
-        self, prompt: str, schema: type[BaseModel]
-    ) -> BaseModel:
-        """Call OpenAI structured outputs with exponential backoff on transient rate
-        limits.
-
-        Args:
-            prompt: User prompt sent to the configured LLM.
-            schema: Pydantic model class enforcing the response JSON schema.
-
-        Returns:
-            Parsed and validated instance of ``schema``.
-        """
+    def _build_retrying(self) -> Retrying:
+        """Build a configured Tenacity retry loop for transient OpenAI API errors."""
         models_cfg = config.hyperparams.models
-        retrying = Retrying(
+        return Retrying(
             stop=stop_after_attempt(int(models_cfg.retry_attempts)),
             wait=wait_exponential(
                 multiplier=1.5,
@@ -164,21 +170,47 @@ class BaseAnalyzer:
                 max=float(models_cfg.retry_max_wait),
             )
             + wait_random(0.5, 3.0),
-            retry=retry_if_exception(_is_transient_rate_limit),
+            retry=retry_if_exception(_is_transient_openai_error),
             before_sleep=lambda retry_state: logger.warning(
-                f"Rate limit hit. Sleeping for {retry_state.upcoming_sleep:.1f}s "
+                f"Transient OpenAI error. Sleeping for "
+                f"{retry_state.upcoming_sleep:.1f}s "
                 f"(Attempt {retry_state.attempt_number})..."
             ),
             reraise=True,
         )
-        for attempt in retrying:
+
+    def _call_openai_api_with_retry(
+        self, prompt: str, schema: type[BaseModel]
+    ) -> BaseModel:
+        """Call OpenAI structured outputs with exponential backoff on transient errors.
+
+        Args:
+            prompt: User prompt sent to the configured LLM.
+            schema: Pydantic model class enforcing the response JSON schema.
+
+        Returns:
+            Parsed and validated instance of ``schema``.
+
+        Raises:
+            ValueError: If the API returns an empty or refused structured payload.
+        """
+        models_cfg = config.hyperparams.models
+        for attempt in self._build_retrying():
             with attempt:
                 response = self.client.beta.chat.completions.parse(
                     model=str(models_cfg.llm),
                     messages=[{"role": "user", "content": prompt}],
                     response_format=schema,
                 )
-                return response.choices[0].message.parsed  # type: ignore[return-value]
+                message = response.choices[0].message
+                parsed = message.parsed
+                if parsed is None:
+                    refusal = getattr(message, "refusal", None)
+                    raise ValueError(
+                        "OpenAI structured output returned no parsed payload"
+                        + (f" (refusal: {refusal})" if refusal else ".")
+                    )
+                return parsed
         raise RuntimeError("Exhausted OpenAI retry loop.")
 
     def _parallel_map(self, fn: Callable[[T], R], items: Sequence[T]) -> list[R]:

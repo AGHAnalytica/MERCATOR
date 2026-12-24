@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -289,20 +290,22 @@ class HistoricalReplayer:
         start_str = start_date or min_topic_dt.strftime("%Y-%m-%d")
         end_str = end_date or max_topic_dt.strftime("%Y-%m-%d")
 
+        tz_name = str(self.replay_config.decision_timezone or "UTC")
+        decision_tz = ZoneInfo(tz_name)
         base_range = pd.date_range(
             start=start_str,
             end=end_str,
             freq=self.replay_config.tick_frequency,
-            tz="UTC",
+            tz=decision_tz,
         )
         hour_offset = pd.Timedelta(
             hours=int(self.replay_config.decision_hour_utc),
             minutes=int(self.replay_config.decision_minute_utc),
         )
         if self.replay_config.tick_frequency.upper().endswith(("D", "B")):
-            tick_index = base_range.normalize() + hour_offset
+            tick_index = (base_range.normalize() + hour_offset).tz_convert("UTC")
         else:
-            tick_index = base_range
+            tick_index = base_range.tz_convert("UTC")
 
         max_lookback = max(
             self.tick_runner.upper_window_hours,
@@ -361,15 +364,30 @@ class HistoricalReplayer:
         )
 
         total_ticks = len(schedule)
-        for idx, sim_now in enumerate(schedule, start=1):
-            now_str = sim_now.strftime("%Y-%m-%d %H:%M:%S")
-            if now_str in completed_times:
-                logger.debug(
-                    f"[{idx}/{total_ticks}] Skipping already-logged tick {now_str}"
+        flush_every = max(1, int(self.replay_config.signal_flush_every))
+        replayed_since_flush = 0
+        try:
+            for idx, sim_now in enumerate(schedule, start=1):
+                now_str = sim_now.strftime("%Y-%m-%d %H:%M:%S")
+                if now_str in completed_times:
+                    logger.debug(
+                        f"[{idx}/{total_ticks}] Skipping already-logged tick {now_str}"
+                    )
+                    continue
+                logger.info(
+                    f"[{idx}/{total_ticks}] Replaying historical tick @ {now_str}"
                 )
-                continue
-            logger.info(f"[{idx}/{total_ticks}] Replaying historical tick @ {now_str}")
-            self.tick_runner.run(now=sim_now, source_df=cached_topics)
+                self.tick_runner.run(
+                    now=sim_now,
+                    source_df=cached_topics,
+                    defer_log_flush=True,
+                )
+                replayed_since_flush += 1
+                if replayed_since_flush >= flush_every:
+                    self.signal_log.flush()
+                    replayed_since_flush = 0
+        finally:
+            self.signal_log.flush()
 
         return self.signal_log.load()
 

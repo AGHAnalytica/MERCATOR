@@ -97,6 +97,13 @@ class PyBrokerBacktester:
         else:
             position_mode = _POSITION_MODE_MAP.get(pos_key, PositionMode.DEFAULT)
 
+        if int(cfg.buy_delay) == 0:
+            logger.warning(
+                "PyBrokerStrategyConfig.buy_delay is 0: daily signals are aligned to "
+                "the same bar date, so zero execution lag may introduce look-ahead "
+                "bias. Use buy_delay >= 1 for realistic T+1 execution."
+            )
+
         return StrategyConfig(
             initial_cash=float(cfg.initial_cash),
             fee_mode=fee_mode,
@@ -151,11 +158,11 @@ class PyBrokerBacktester:
             has_short = bool(ctx.short_pos())
 
             if has_long and (sig_dir < 0 or (enforce_pit and not in_idx)):
-                ctx.sell_all_shares()
+                ctx.sell_all_shares()  # type: ignore[no-untyped-call]
                 continue
 
             if has_short and (sig_dir > 0 or (enforce_pit and not in_idx)):
-                ctx.cover_all_shares()
+                ctx.cover_all_shares()  # type: ignore[no-untyped-call]
                 continue
 
             if enforce_pit and not in_idx:

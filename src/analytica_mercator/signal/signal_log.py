@@ -52,6 +52,12 @@ class SignalLog:
     def __init__(self, path: str = str(config.paths.live.signal_log)) -> None:
         """Initialize the signal log backed by the Parquet file at ``path``."""
         self.path = path
+        self._buffer: list[pd.DataFrame] = []
+
+    @property
+    def buffered_count(self) -> int:
+        """Return the number of signal rows currently buffered in memory."""
+        return sum(len(frame) for frame in self._buffer)
 
     def load(self) -> pd.DataFrame:
         """Load the full signal history with ``topic_ids`` parsed into Python lists."""
@@ -64,14 +70,17 @@ class SignalLog:
                 df[col] = df[col].apply(self._from_json)
         return df
 
-    def append(self, rows: pd.DataFrame) -> int:
-        """Append new signal rows to the Parquet log.
+    def append(self, rows: pd.DataFrame, *, defer_flush: bool = False) -> int:
+        """Append new signal rows to the Parquet log or memory buffer.
 
         Args:
             rows: Signal DataFrame containing :attr:`COLUMNS`.
+            defer_flush: If ``True``, keep encoded rows in memory until
+                :meth:`flush` is called (avoids O(N^2) Parquet rewrites during
+                multi-year historical replays).
 
         Returns:
-            Number of rows appended.
+            Number of rows appended or buffered.
         """
         if rows is None or rows.empty:
             return 0
@@ -80,14 +89,30 @@ class SignalLog:
         for col in _JSON_COLUMNS:
             incoming[col] = incoming[col].apply(self._to_json)
 
+        self._buffer.append(incoming)
+        if not defer_flush:
+            self.flush()
+        return len(incoming)
+
+    def flush(self) -> int:
+        """Persist all buffered signal rows to Parquet in a single atomic write.
+
+        Returns:
+            Number of buffered rows written to disk.
+        """
+        if not self._buffer:
+            return 0
+
+        buffered_df = pd.concat(self._buffer, ignore_index=True)
         current = self._load_raw()
         combined = (
-            incoming
+            buffered_df
             if current.empty
-            else pd.concat([current, incoming], ignore_index=True)
+            else pd.concat([current, buffered_df], ignore_index=True)
         )
         self._write_raw(combined)
-        return len(incoming)
+        self._buffer.clear()
+        return len(buffered_df)
 
     def _load_raw(self) -> pd.DataFrame:
         """Read the Parquet file without parsing JSON string columns."""

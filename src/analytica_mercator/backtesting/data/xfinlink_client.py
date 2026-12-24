@@ -10,7 +10,7 @@ import os
 import time
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 import xfinlink as xfl
@@ -58,12 +58,12 @@ class XfinlinkClient:
     @staticmethod
     def get_status() -> dict[str, Any]:
         """Check API service health and dataset coverage timestamps."""
-        return xfl.status()
+        return cast(dict[str, Any], xfl.status())
 
     @staticmethod
     def get_usage() -> dict[str, Any]:
         """Check plan tier and remaining API quota usage."""
-        return xfl.usage()
+        return cast(dict[str, Any], xfl.usage())
 
     def fetch_index_constituents(
         self,
@@ -466,7 +466,7 @@ class XfinlinkClient:
     @staticmethod
     def resolve_entity(ticker: str) -> dict[str, Any]:
         """Resolve ticker symbol to persistent entity_id, CIK, and name history."""
-        return xfl.resolve(ticker=ticker)
+        return cast(dict[str, Any], xfl.resolve(ticker=ticker))
 
     def dump_universe_data(
         self,
