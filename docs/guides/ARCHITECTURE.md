@@ -9,8 +9,8 @@
 ```mermaid
 flowchart TB
     subgraph Ingestion["1. News Ingestion (Live & Historical)"]
-        LIVE["Live Scrapers\nCNBC · AP · BBC · Bankier · PAP · MarketWatch"]
-        HIST["Historical Archives\nAlpaca News · Planned: IBKR, GDELT, FinNLP, SEC 8-K, Tiingo"]
+        LIVE["Config-Driven Live Scrapers\nRSSScraper · HTMLHubScraper (gated by source_registry.yaml)"]
+        HIST["Historical Archives\nAlpaca News · SEC EDGAR 8-K · HF Multi-Source · Planned: IBKR, GDELT, Tiingo"]
     end
 
     subgraph Cache["2. Preprocessing & Compute-Once Cache"]

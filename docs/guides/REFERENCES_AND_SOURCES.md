@@ -10,6 +10,7 @@ Credibility weights `w ∈ [0, 1]` in [`configs/sources.yaml`](../../configs/sou
 
 | Publisher | Credibility Weight | Live Scraper | Ingestion Mode | Notes |
 | :--- | :---: | :--- | :--- | :--- |
+| **SEC EDGAR** | `1.00` | Historical (`SecEdgarFetcher`) | Official REST API | Form 8-K material events & Exhibit 99 press releases (`allowed` in `source_registry.yaml`) |
 | **Bloomberg** | `1.00` | — | Weight table / wire | Institutional benchmark weight |
 | **Reuters** | `0.95` | Planned (GDELT / sitemap) | Historical / wire | Global wire agency |
 | **Wall Street Journal** | `0.90` | — | Weight table | Tier-1 US financial press |
@@ -25,7 +26,7 @@ Credibility weights `w ∈ [0, 1]` in [`configs/sources.yaml`](../../configs/sou
 | **Seeking Alpha** | `0.40` | — | Weight table | Opinion / retail commentary |
 | **Motley Fool** | `0.30` | — | Weight table | Retail investment commentary |
 
-All live scrapers inherit from `BaseScraper`, enforcing **RFC 9309 `robots.txt`** rules, per-domain `Crawl-delay` throttling, explicit identifying `User-Agent` headers, and O(1) URL + SHA-256 content deduplication.
+All live scrapers inherit from `BaseScraper`, enforcing **`configs/source_registry.yaml`** allow-listing (`status: allowed` required), **RFC 9309 `robots.txt`** rules, per-domain `Crawl-delay` throttling, explicit identifying `User-Agent` headers, and O(1) URL + SHA-256 content deduplication.
 
 ---
 
@@ -33,10 +34,12 @@ All live scrapers inherit from `BaseScraper`, enforcing **RFC 9309 `robots.txt`*
 
 | Dataset | Source | Coverage | Role |
 | :--- | :--- | :--- | :--- |
-| **Historical Financial News** | Alpaca Market Data API (`v1beta1/news`) | 2010–2025 (configured backtest window: `2020-01-01` to `2025-12-31`) | Hive-partitioned raw archive filtered into high-signal corpus (`clean_news.py`). |
+| **Historical Financial News** | Alpaca Market Data API (`v1beta1/news`) | 2010–2025 (configured backtest window: `2020-01-01` to `2025-12-31`) | Hive-partitioned raw archive (`news/raw/alpaca`) filtered into high-signal corpus (`clean_news.py`). |
+| **SEC EDGAR Form 8-K Filings** | SEC EDGAR Submissions & Archives API (`sec_edgar.py`) | Backtest universe (`2020-01-01` to `2025-12-31`) | Material corporate events (Items 1.01, 1.02, 2.02, 4.02 + Exhibit 99) stored under `news/raw/sec_edgar`. |
+| **Hugging Face Multi-Source News** | `idleengine/financial-news-multisource` (`hf_news.py`) | Multi-publisher historical corpus | Streamed & deduplicated into `news/raw/hf_multisource` (`source_registry.yaml` review pending). |
 | **PIT Equity Prices & Index Rosters** | Xfinlink SDK (`xfinlink`) | S&P 500, Nasdaq-100, DJIA (`2015-01-01`+, incl. delisted stocks) | Survivorship-bias-free constituent intervals (`added_date`, `removed_date`), split-adjusted OHLCV, as-reported SEC XBRL fundamentals, valuation ratios, Form 4 insiders, Form 13F holdings. |
 | **Macro & Sector ETF Benchmarks** | Yahoo Finance (`yfinance`) | 27 US liquid ETFs (`2020-01-01` to `2025-12-31`) | Broad equity, Treasury bond, commodity, sector, and VIX proxy prices. |
-| **Planned Historical News Expansion** | IBKR (3 feeds), GDELT & XML Sitemaps, Hugging Face FinNLP, SEC EDGAR Form 8-K, Tiingo News API | Multi-publisher US & global coverage | Expands cross-publisher consensus (DCIM Phase 3) and material corporate event coverage. |
+| **Planned Historical News Expansion** | IBKR (3 feeds), GDELT & XML Sitemaps, Tiingo News API | Multi-publisher US & global coverage | Expands cross-publisher consensus (DCIM Phase 3) and material corporate event coverage. |
 
 ---
 

@@ -25,8 +25,10 @@ This document summarizes MERCATOR's Python runtime, core libraries, external API
 | Provider | Type | Auth Env Var(s) | Used By | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
 | **OpenAI API** | LLM & Embeddings | `OPENAI_API_KEY` | `TopicExtractor`, `UpperPathAnalyzer`, `LowerPathAnalyzer`, `MacroOverlayAnalyzer` | Event extraction, 5-point instrument sentiment mapping, macro cluster synthesis, climate overlay, and 1536-d topic embeddings. |
-| **Live News Feeds (6)** | RSS / HTML | None (public, `robots.txt`-compliant) | Config-driven `RSSScraper`, `HTMLHubScraper`, and custom `BaseScraper` subclasses | Real-time financial & macro news ingestion every 15 minutes (`run_real_scrapers`). |
-| **Alpaca News API** | Historical REST API | `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY` | `AlpacaNewsFetcher` | Paginated historical news streaming into Hive-partitioned Parquet (`year=YYYY/month=MM`). |
+| **Live News Feeds (config-driven)** | RSS / HTML | None (`source_registry.yaml` & `robots.txt` enforced) | Config-driven `RSSScraper`, `HTMLHubScraper`, and custom `BaseScraper` subclasses | Real-time financial & macro news ingestion every 15 minutes (`run_real_scrapers`); only `allowed` registry domains are fetched. |
+| **Alpaca News API** | Historical REST API | `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY` | `AlpacaNewsFetcher` | Paginated historical news streaming into Hive-partitioned Parquet (`year=YYYY/month=M`). |
+| **SEC EDGAR Form 8-K** | Historical REST API | `SEC_USER_AGENT` | `SecEdgarFetcher`, `scripts/fetch_sec_edgar_8k.py` | Official SEC Form 8-K material corporate event filings & Exhibit 99 press releases stored in Hive-partitioned Parquet (`sec_edgar`). |
+| **Hugging Face News (`datasets`)** | Historical Dataset | None (optional `[backtest]` extra) | `hf_news`, `scripts/download_hf_financial_news.py` | Multi-source historical financial news (`idleengine/financial-news-multisource`) streamed into Hive-partitioned Parquet (`hf_multisource`; pending registry review). |
 | **Xfinlink SDK** | Point-in-Time Market & SEC Data | `XFINLINK_API_KEY` | `XfinlinkClient`, `scripts/dump_xfinlink_data.py`, `BacktestDataLoader` | Survivorship-free S&P 500 / NDX 100 / DJIA constituent histories, addition/removal events, split-adjusted daily OHLCV (including delisted equities), SEC XBRL as-reported fundamentals, valuation metrics, Form 4 insiders, and 13F holdings. |
 | **Yahoo Finance (`yfinance`)** | Historical ETF Prices | None (optional `[backtest]` extra) | `YahooPriceFetcher`, `BacktestDataLoader` | Fallback daily OHLCV cache for the 27 macroeconomic, commodity, bond, sector, and volatility ETFs (`"macro_etf"` group). |
 
@@ -43,3 +45,4 @@ Copy [`.env.example`](../../.env.example) to `.env` in the repository root:
 | `ALPACA_API_SECRET_KEY` | Historical Alpaca news download | Alpaca Market Data API secret key. |
 | `XFINLINK_API_KEY` | Full-history PIT market/SEC dumps | Xfinlink API key for `scripts/dump_xfinlink_data.py`. |
 | `KAGGLE_API_TOKEN` | Optional dataset downloads | Kaggle API token for external research datasets. |
+| `SEC_USER_AGENT` | Historical SEC EDGAR 8-K download | Declared contact header (`"Org Name email@domain"`) required by SEC fair-access policy. |

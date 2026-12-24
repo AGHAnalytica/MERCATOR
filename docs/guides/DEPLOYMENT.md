@@ -63,7 +63,15 @@ To run continuously every 15 minutes on Linux/macOS (`crontab -e`):
    ```bash
    uv run python -m analytica_mercator.backtesting.data.alpaca_news
    ```
-4. **Filter spam, short snippets, and irrelevant articles before LLM ingestion**:
+4. **Download SEC EDGAR Form 8-K material events** (requires `SEC_USER_AGENT` in `.env`):
+   ```bash
+   uv run python scripts/fetch_sec_edgar_8k.py --start-date 2020-01-01 --end-date 2025-12-31
+   ```
+5. **Import Hugging Face multi-source historical news** (requires `[backtest]` extra):
+   ```bash
+   uv run python scripts/download_hf_financial_news.py --split train
+   ```
+6. **Filter spam, short snippets, and irrelevant articles before LLM ingestion** (ingests all providers under `data/historical/news/raw/`):
    ```bash
    uv run python scripts/filter_historical_news.py --start-date 2020-01-01 --end-date 2025-12-31
    ```
