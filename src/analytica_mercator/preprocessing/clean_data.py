@@ -134,14 +134,24 @@ def generate_doc_hash(text: str) -> str:
 
 
 _URL_DOMAIN_TO_SOURCE: dict[str, str] = {
-    "benzinga.com": "Benzinga",
+    "sec.gov": "SEC EDGAR",
+    "bloomberg.com": "Bloomberg",
     "reuters.com": "Reuters",
-    "cnbc.com": "CNBC",
-    "investing.com": "Investing.com",
+    "wsj.com": "Wall Street Journal",
     "ft.com": "Financial Times",
+    "apnews.com": "AP News",
+    "bbc.com": "BBC",
+    "bbc.co.uk": "BBC",
+    "biznes.pap.pl": "PAP Biznes",
+    "cnbc.com": "CNBC",
+    "benzinga.com": "Benzinga",
+    "bankier.pl": "Bankier.pl",
     "marketwatch.com": "MarketWatch",
     "finance.yahoo.com": "Yahoo Finance",
+    "yahoo.com": "Yahoo Finance",
     "seekingalpha.com": "Seeking Alpha",
+    "fool.com": "Motley Fool",
+    "investing.com": "Investing.com",
 }
 
 
@@ -184,8 +194,11 @@ def normalize_source_column(df: pd.DataFrame) -> pd.DataFrame:
                 cleaned = cleaned.where(~blank_mask, inferred)
             else:
                 cleaned = cleaned.where(~blank_mask, "unknown")
-        canonical_map = {str(k).strip().lower(): str(k).strip() for k in config.sources}
-        lower_cleaned = cleaned.str.lower()
+        canonical_map = {
+            **{domain.lower(): name for domain, name in _URL_DOMAIN_TO_SOURCE.items()},
+            **{str(k).strip().lower(): str(k).strip() for k in config.sources},
+        }
+        lower_cleaned = cleaned.str.lower().str.removeprefix("www.")
         mapped = lower_cleaned.map(canonical_map)
         out["source_name"] = mapped.fillna(cleaned)
     return out

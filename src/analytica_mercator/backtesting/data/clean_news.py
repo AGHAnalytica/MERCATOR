@@ -17,6 +17,7 @@ from analytica_mercator.preprocessing.clean_data import (
     generate_doc_hash,
     is_valid_article,
     normalize_date_to_utc,
+    normalize_source_column,
     strip_html_fragments,
 )
 
@@ -339,6 +340,8 @@ def filter_historical_news(
         chunk["content"] = content_clean
         chunk = chunk[unique_mask]
         if not chunk.empty:
+            normalized = normalize_source_column(chunk)
+            chunk = normalized.rename(columns={"source_name": "source"})
             kept_frames.append(chunk)
 
         if idx % 200 == 0 or idx == len(parquet_files):
