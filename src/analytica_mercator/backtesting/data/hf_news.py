@@ -3,7 +3,7 @@
 Streams records from ``idleengine/financial-news-multisource`` (or a custom split),
 cleans HTML/plain text, canonicalizes publisher names against ``configs/sources.yaml``,
 deduplicates via an on-disk SQLite hash index, and writes Hive-partitioned Parquet
-under ``config.paths.historical.raw_news_dir("hf_multisource")`` matching the shared
+under ``config.paths.historical.raw_news_dir("finnlp")`` matching the shared
 historical news schema consumed by :func:`filter_historical_news`.
 """
 
@@ -36,7 +36,7 @@ from analytica_mercator.preprocessing.clean_data import (
 
 logger = logging.getLogger(__name__)
 
-PROVIDER = "hf_multisource"
+PROVIDER = "finnlp"
 DEFAULT_DATASET = "idleengine/financial-news-multisource"
 DEFAULT_BATCH_SIZE = 2_000
 NEWS_COLUMNS = ["doc_hash", "provider", "source", "url", "date", "title", "content"]
@@ -238,7 +238,7 @@ def write_partitioned_articles(
     When ``output_path`` ends with ``.parquet``, writes a single atomic Parquet file;
     otherwise writes Hive-partitioned ``year=YYYY/month=M/batch_*.parquet`` files
     under ``output_path`` (defaulting to
-    ``config.paths.historical.raw_news_dir("hf_multisource")``).
+    ``config.paths.historical.raw_news_dir("finnlp")``).
 
     Args:
         records: Stream of raw Hugging Face dataset dictionaries.
@@ -379,7 +379,7 @@ def ingest_hf_financial_news(
         split: Dataset split name (e.g. ``"train"``).
         limit: Optional maximum number of raw input rows to consume.
         output_path: Optional output directory or ``.parquet`` file path; defaults
-            to ``config.paths.historical.raw_news_dir("hf_multisource")``.
+            to ``config.paths.historical.raw_news_dir("finnlp")``.
         batch_size: Articles per Parquet flush batch.
         resume: Whether to deduplicate against existing Parquet files in directory
             mode.

@@ -464,8 +464,8 @@ def test_custom_scraper_registry_dispatch_and_validation(tmp_path):
 
     cfg = CustomScraperConfig(
         type="api",
-        source_name="Tiingo",
-        scraper_class="tiingo_api",
+        source_name="WireAPI",
+        scraper_class="wire_api",
         min_content_length=30,
         fetch_delay=0.2,
         options={"ticker_filter": "SPY"},
@@ -473,7 +473,7 @@ def test_custom_scraper_registry_dispatch_and_validation(tmp_path):
     scraper = build_scraper(
         cfg,
         history_file=str(tmp_path / "h.parquet"),
-        custom_registry={"tiingo_api": _FakeAPIScraper},
+        custom_registry={"wire_api": _FakeAPIScraper},
     )
     assert isinstance(scraper, _FakeAPIScraper)
     assert scraper.min_content_length == 30

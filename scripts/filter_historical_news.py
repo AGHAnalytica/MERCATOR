@@ -26,7 +26,7 @@ def main() -> None:
         "--provider",
         type=str,
         default=None,
-        help="Optional single provider subdirectory (e.g. alpaca, ibkr, tiingo).",
+        help="Optional single provider subdirectory (e.g. alpaca, sec_edgar, finnlp).",
     )
     parser.add_argument(
         "--output-path",

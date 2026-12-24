@@ -27,7 +27,7 @@ sources:
       notes: "Versant Media Prohibited Actions sec. 12-13 forbid automated/manual extraction, scraping, aggregation, and derivative works whether for profit or for no profit."
     alternatives:
       - type: api
-        notes: "Tiingo News API or Alpaca News API (pending redistribution review)"
+        notes: "Alpaca News API (pending redistribution review) or SEC EDGAR 8-K"
       - type: license
         notes: "Check university access to Factiva / press databases"
     paywall: true
@@ -58,7 +58,7 @@ sources:
       notes: "Sec. 3.B and 4.A prohibit automated access/scraping without written permission and forbid using content to inform, train, test, or validate AI/ML systems."
     alternatives:
       - type: api
-        notes: "Official AP Media API (requires license) or licensed news APIs (Tiingo/Alpaca)"
+        notes: "Official AP Media API (requires license) or licensed news APIs (Alpaca)"
     paywall: false
     fetch_delay: null
     user_agent: null
@@ -86,7 +86,7 @@ sources:
       notes: "Header in robots.txt and ToS forbid scraping, LLM/RAG usage, summaries, dataset creation, and explicitly opt out of EU DSM Art. 4 TDM exception."
     alternatives:
       - type: api
-        notes: "Licensed news APIs (Tiingo, Alpaca)"
+        notes: "Licensed news APIs (Alpaca) or SEC EDGAR 8-K"
       - type: license
         notes: "University press archives"
     paywall: false
@@ -116,7 +116,7 @@ sources:
       notes: "Same BBC Terms of Use and robots.txt anti-scraping/AI/TDM opt-out header as www.bbc.co.uk."
     alternatives:
       - type: api
-        notes: "Licensed news APIs (Tiingo, Alpaca)"
+        notes: "Licensed news APIs (Alpaca) or SEC EDGAR 8-K"
     paywall: false
     fetch_delay: null
     user_agent: null
@@ -145,7 +145,7 @@ sources:
       notes: "Subject to BBC Terms of Use forbidding AI/LLM processing, summaries, and dataset creation."
     alternatives:
       - type: api
-        notes: "Licensed news APIs (Tiingo, Alpaca)"
+        notes: "Licensed news APIs (Alpaca) or SEC EDGAR 8-K"
     paywall: false
     fetch_delay: null
     user_agent: null
@@ -173,7 +173,7 @@ sources:
       - type: license
         notes: "Ask the university about Dow Jones / Factiva access"
       - type: api
-        notes: "Tiingo News API or Alpaca News API"
+        notes: "Alpaca News API or SEC EDGAR 8-K"
     paywall: true
     fetch_delay: null
     user_agent: null
@@ -410,32 +410,6 @@ sources:
     checked_at: 2026-12-05
     notes: "JSON submissions API (CIK{cik}.json and archive pages) used by backtesting.data.sec_edgar. No robots.txt (S3 NoSuchKey, HTTP 404) means no robots restrictions per RFC 9309; access is governed by the SEC fair access policy."
 
-  tiingo:
-    name: "Tiingo News API"
-    domain: "api.tiingo.com"
-    status: unknown
-    method: api
-    robots:
-      url: "https://api.tiingo.com/robots.txt"
-      http_status: 200
-      browser_checked: false
-      disallowed_paths:
-        - "/admin"
-      crawl_delay: null
-    tos:
-      url: null
-      forbids_automated_access: null
-      notes: "Authenticated REST API; pending API tier and redistribution/Kaggle export review (Issue #48)."
-    alternatives:
-      - type: api
-        notes: "Official Tiingo News API"
-    paywall: true
-    fetch_delay: null
-    user_agent: null
-    checked_by: "Michał Hałas"
-    checked_at: 2026-11-30
-    notes: ""
-
   alpaca:
     name: "Alpaca News API"
     domain: "data.alpaca.markets"
@@ -478,7 +452,7 @@ sources:
       notes: "Pending dataset license and publisher redistribution review (Issue #39)."
     alternatives:
       - type: dataset
-        notes: "Official licensed historical news feeds (Alpaca, SEC EDGAR 8-K, Tiingo)"
+        notes: "Official historical news feeds (Alpaca, SEC EDGAR 8-K)"
     paywall: false
     fetch_delay: null
     user_agent: null

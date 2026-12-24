@@ -5,7 +5,7 @@ Usage:
     uv run python scripts/download_hf_financial_news.py --split train
 
 Writes Hive-partitioned Parquet under
-``config.paths.historical.raw_news_dir("hf_multisource")`` by default so
+``config.paths.historical.raw_news_dir("finnlp")`` by default so
 ``scripts/filter_historical_news.py`` picks it up automatically. Passing a path
 ending in ``.parquet`` via ``--output`` writes a single Parquet file instead.
 """

@@ -55,7 +55,7 @@ class HistoricalPaths(BaseModel):
 
         Args:
             provider: Provider identifier (e.g. ``"alpaca"``, ``"ibkr"``,
-                ``"gdelt"``, ``"finnlp"``, ``"sec_edgar"``, ``"tiingo"``).
+                ``"gdelt"``, ``"finnlp"``, ``"sec_edgar"``).
 
         Returns:
             Resolved ``Path`` inside :attr:`news_raw_dir`.

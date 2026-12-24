@@ -36,10 +36,10 @@ All live scrapers inherit from `BaseScraper`, enforcing **`configs/source_regist
 | :--- | :--- | :--- | :--- |
 | **Historical Financial News** | Alpaca Market Data API (`v1beta1/news`) | 2010–2025 (configured backtest window: `2020-01-01` to `2025-12-31`) | Hive-partitioned raw archive (`news/raw/alpaca`) filtered into high-signal corpus (`clean_news.py`). |
 | **SEC EDGAR Form 8-K Filings** | SEC EDGAR Submissions & Archives API (`sec_edgar.py`) | Backtest universe (`2020-01-01` to `2025-12-31`) | Material corporate events (Items 1.01, 1.02, 2.02, 4.02 + Exhibit 99) stored under `news/raw/sec_edgar`. |
-| **Hugging Face Multi-Source News** | `idleengine/financial-news-multisource` (`hf_news.py`) | Multi-publisher historical corpus | Streamed & deduplicated into `news/raw/hf_multisource` (`source_registry.yaml` review pending). |
+| **Hugging Face Multi-Source News** | `idleengine/financial-news-multisource` (`hf_news.py`) | Multi-publisher historical corpus | Streamed & deduplicated into `news/raw/finnlp` (`source_registry.yaml` review pending). |
 | **PIT Equity Prices & Index Rosters** | Xfinlink SDK (`xfinlink`) | S&P 500, Nasdaq-100, DJIA (`2015-01-01`+, incl. delisted stocks) | Survivorship-bias-free constituent intervals (`added_date`, `removed_date`), split-adjusted OHLCV, as-reported SEC XBRL fundamentals, valuation ratios, Form 4 insiders, Form 13F holdings. |
 | **Macro & Sector ETF Benchmarks** | Yahoo Finance (`yfinance`) | 27 US liquid ETFs (`2020-01-01` to `2025-12-31`) | Broad equity, Treasury bond, commodity, sector, and VIX proxy prices. |
-| **Planned Historical News Expansion** | IBKR (3 feeds), GDELT & XML Sitemaps, Tiingo News API | Multi-publisher US & global coverage | Expands cross-publisher consensus (DCIM Phase 3) and material corporate event coverage. |
+| **Planned Historical News Expansion** | IBKR (3 feeds), GDELT & XML Sitemaps | Multi-publisher US & global coverage | Expands cross-publisher consensus (DCIM Phase 3) and material corporate event coverage. |
 
 ---
 
