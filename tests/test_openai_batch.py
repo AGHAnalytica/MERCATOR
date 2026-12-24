@@ -757,6 +757,9 @@ def test_build_openai_client_supports_ollama_base_url(
     """Allow local OpenAI-compatible Ollama servers via ``OPENAI_BASE_URL`` without
     requiring a paid OpenAI API key.
     """
+    from analytica_mercator.config import config
+
+    monkeypatch.setattr(config.hyperparams.models, "base_url", None)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setenv("OPENAI_BASE_URL", "http://192.168.1.50:11434/v1")
 

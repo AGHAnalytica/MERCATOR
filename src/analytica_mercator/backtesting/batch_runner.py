@@ -59,6 +59,7 @@ from analytica_mercator.upper_path.upper_path_analyzer import UpperPathAnalyzer
 logger = logging.getLogger(__name__)
 
 _SHORTLIST_THRESHOLD = 40
+_OVERLAY_CHUNK_SIZE = 25
 _CORP_SUFFIX_RE = re.compile(
     r"\b(?:inc\.?|corp\.?|corporation|co\.?|company|ltd\.?|limited|plc|llc|lp|"
     r"holdings?|group|class\s+[a-z]|common\s+stock|ordinary\s+shares|"
@@ -825,35 +826,52 @@ class BatchBacktestOrchestrator:
             for tick_time, rows in trends_by_tick.items()
         }
 
-        # Wave 4: Resolve per-tick MacroOverlay strictly for active instruments
-        # (SignalGenerator only consumes overlay effects for instruments that have an
-        # upper-path score on that tick, cutting Wave 4 output tokens by ~93%.)
+        # Wave 4: Resolve per-tick MacroOverlay strictly for active instruments in
+        # bounded chunks so structured JSON output stays well inside model context
+        # limits (critical for 4k-context local Ollama and large earnings-day rosters).
         overlay_prompts: list[tuple[str, str]] = []
+        overlay_chunk_keys: dict[str, list[str]] = {}
         climate_meta: dict[str, tuple[str, float]] = {}
         for tick_time, gt_df in global_trends_by_tick.items():
             variant_trends = tick_variant_trends.get(tick_time)
             if variant_trends is None or variant_trends.empty:
                 continue
-            active_tickers = sorted(
-                variant_trends["instrument"].dropna().astype(str).unique().tolist()
-            )
-            instrument_block = self.macro._instrument_block(active_tickers)
-            if not instrument_block:
+            active_tickers = [
+                ticker
+                for ticker in sorted(
+                    variant_trends["instrument"].dropna().astype(str).unique().tolist()
+                )
+                if ticker in self.macro.available_instruments
+            ]
+            if not active_tickers:
                 continue
             climate = self.macro._climate_summary(gt_df)
             conviction = self.macro._conviction(gt_df)
             climate_meta[tick_time] = (climate, conviction)
-            overlay_prompts.append(
-                (
-                    tick_time,
-                    USER_PROMPTS["macro_overlay"].format(
-                        climate=climate, instruments=instrument_block
-                    ),
+            chunk_keys: list[str] = []
+            for chunk_idx, start in enumerate(
+                range(0, len(active_tickers), _OVERLAY_CHUNK_SIZE)
+            ):
+                chunk_tickers = active_tickers[start : start + _OVERLAY_CHUNK_SIZE]
+                instrument_block = self.macro._instrument_block(chunk_tickers)
+                if not instrument_block:
+                    continue
+                chunk_key = f"{tick_time}::chunk_{chunk_idx}"
+                chunk_keys.append(chunk_key)
+                overlay_prompts.append(
+                    (
+                        chunk_key,
+                        USER_PROMPTS["macro_overlay"].format(
+                            climate=climate, instruments=instrument_block
+                        ),
+                    )
                 )
-            )
+            if chunk_keys:
+                overlay_chunk_keys[tick_time] = chunk_keys
 
         logger.info(
-            f"Batch replay Wave 4 (macro_overlay): {len(overlay_prompts)} tick(s)."
+            f"Batch replay Wave 4 (macro_overlay): {len(overlay_prompts)} chunk(s) "
+            f"across {len(overlay_chunk_keys)} tick(s)."
         )
         overlay_map = self.backend.parse_structured_batch(
             overlay_prompts,
@@ -864,9 +882,11 @@ class BatchBacktestOrchestrator:
 
         overlays_by_tick: dict[str, MacroOverlay] = {}
         for tick_time, (climate, conviction) in climate_meta.items():
-            parsed_ov = overlay_map.get(tick_time)
             effects: dict[str, dict[str, Any]] = {}
-            if parsed_ov is not None:
+            for chunk_key in overlay_chunk_keys.get(tick_time, []):
+                parsed_ov = overlay_map.get(chunk_key)
+                if parsed_ov is None:
+                    continue
                 for item in parsed_ov.effects:
                     ticker = str(item.ticker).strip()
                     effect = str(item.effect).strip().lower()
