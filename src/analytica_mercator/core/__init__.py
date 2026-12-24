@@ -6,6 +6,13 @@ from .base_analyzer import (
     _is_transient_rate_limit,
     load_instrument_universe,
 )
+from .llm_backend import (
+    LLMBackend,
+    LLMMode,
+    OpenAIBatchLLMBackend,
+    RealtimeLLMBackend,
+    build_llm_backend,
+)
 from .logging_config import setup_logging
 from .parquet_io import (
     deserialize_json_cell,
@@ -26,6 +33,11 @@ from .severity_models import (
 
 __all__ = [
     "BaseAnalyzer",
+    "LLMBackend",
+    "LLMMode",
+    "OpenAIBatchLLMBackend",
+    "RealtimeLLMBackend",
+    "build_llm_backend",
     "_is_transient_openai_error",
     "_is_transient_rate_limit",
     "load_instrument_universe",

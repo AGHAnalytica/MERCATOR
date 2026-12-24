@@ -12,6 +12,14 @@ analytica\_mercator.core.base\_analyzer module
    :show-inheritance:
    :undoc-members:
 
+analytica\_mercator.core.llm\_backend module
+--------------------------------------------
+
+.. automodule:: analytica_mercator.core.llm_backend
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 analytica\_mercator.core.logging\_config module
 -----------------------------------------------
 

@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 
 from analytica_mercator.backtesting import (
     BacktestDataLoader,
+    BatchBacktestOrchestrator,
     PyBrokerBacktester,
 )
 from analytica_mercator.backtesting.replayer import (
@@ -68,6 +69,21 @@ def parse_args() -> argparse.Namespace:
         help="Path to historical SignalLog Parquet file.",
     )
     parser.add_argument(
+        "--llm-mode",
+        choices=["realtime", "batch"],
+        default=config.backtesting.replay.llm_mode,
+        help=(
+            "OpenAI transport mode: 'realtime' for standard synchronous calls or "
+            "'batch' for 4-wave OpenAI Batch API (-50%% cost)."
+        ),
+    )
+    parser.add_argument(
+        "--batch-dir",
+        type=Path,
+        default=config.paths.historical.batch_dir,
+        help="Working directory for OpenAI Batch API JSONL shards and manifests.",
+    )
+    parser.add_argument(
         "--batch-size",
         type=int,
         default=config.backtesting.replay.ingest_batch_size,
@@ -110,27 +126,57 @@ def main() -> None:
         universe_csv_path = build_universe_instruments_csv()
 
     if not args.skip_ingest or not args.skip_replay:
-        replayer = HistoricalReplayer.build_default(
-            instruments_path=universe_csv_path,
-            feature_store_path=args.feature_store_path,
-            signal_log_path=args.signal_log_path,
-        )
-
-        if not args.skip_ingest:
-            logger.info("====== [1/3] Ingesting Historical Article Features ======")
-            replayer.ingest_historical_articles(
-                articles_path=args.articles_path,
-                start_date=args.start_date,
-                end_date=args.end_date,
-                batch_size=args.batch_size,
+        if args.llm_mode == "batch":
+            logger.info(
+                "Using 4-wave OpenAI Batch API orchestrator "
+                f"(batch_dir={args.batch_dir})."
+            )
+            batch_runner = BatchBacktestOrchestrator.build_default(
+                llm_mode="batch",
+                instruments_path=universe_csv_path,
+                feature_store_path=args.feature_store_path,
+                signal_log_path=args.signal_log_path,
+                batch_dir=args.batch_dir,
+            )
+            if not args.skip_ingest:
+                logger.info(
+                    "====== [1/3] Batch-Ingesting Historical Article Features ======"
+                )
+                batch_runner.ingest_historical_articles(
+                    articles_path=args.articles_path,
+                    start_date=args.start_date,
+                    end_date=args.end_date,
+                )
+            if not args.skip_replay:
+                logger.info(
+                    "====== [2/3] Batch-Replaying Historical Evaluation Ticks ======"
+                )
+                batch_runner.replay_ticks(
+                    start_date=args.start_date,
+                    end_date=args.end_date,
+                )
+        else:
+            replayer = HistoricalReplayer.build_default(
+                instruments_path=universe_csv_path,
+                feature_store_path=args.feature_store_path,
+                signal_log_path=args.signal_log_path,
             )
 
-        if not args.skip_replay:
-            logger.info("====== [2/3] Replaying Historical Evaluation Ticks ======")
-            replayer.replay_ticks(
-                start_date=args.start_date,
-                end_date=args.end_date,
-            )
+            if not args.skip_ingest:
+                logger.info("====== [1/3] Ingesting Historical Article Features ======")
+                replayer.ingest_historical_articles(
+                    articles_path=args.articles_path,
+                    start_date=args.start_date,
+                    end_date=args.end_date,
+                    batch_size=args.batch_size,
+                )
+
+            if not args.skip_replay:
+                logger.info("====== [2/3] Replaying Historical Evaluation Ticks ======")
+                replayer.replay_ticks(
+                    start_date=args.start_date,
+                    end_date=args.end_date,
+                )
 
     if not args.skip_pybroker:
         logger.info("====== [3/3] Running PyBroker Multi-Variant Backtest ======")

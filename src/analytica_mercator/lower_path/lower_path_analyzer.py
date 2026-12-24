@@ -85,6 +85,58 @@ class LowerPathAnalyzer(BaseAnalyzer):
         params = {"half_life_hours": config.hyperparams.lower_path.half_life_hours}
         return float(model(group, params, self.current_time))
 
+    def cluster_topics_offline(
+        self, topics_df: pd.DataFrame, now: datetime | None = None
+    ) -> list[tuple[int, pd.DataFrame, float]]:
+        """Run offline HDBSCAN clustering and macro severity gating without LLM calls.
+
+        Args:
+            topics_df: Topics DataFrame containing cached ``embedding`` vectors,
+                ``topic_id``, ``topic_name``, ``topic_description``, ``date``, and
+                optionally ``source_weight``.
+            now: Reference UTC timestamp for macro severity time decay.
+
+        Returns:
+            List of ``(cluster_id, group_df, severity)`` tuples passing
+            ``severity_threshold`` (empty if fewer than ``min_cluster_size`` topics
+            or all noise).
+        """
+        if topics_df is None or topics_df.empty:
+            return []
+
+        self.current_time = now or datetime.now(UTC)
+        min_cluster_size = int(config.hyperparams.lower_path.min_cluster_size)
+        if len(topics_df) < min_cluster_size:
+            logger.info(
+                f"Only {len(topics_df)} topic(s) "
+                f"(< min_cluster_size={min_cluster_size}); skipping clustering."
+            )
+            return []
+
+        work_df = topics_df.copy()
+        clusterer = HDBSCAN(
+            min_cluster_size=min_cluster_size,
+            metric="euclidean",
+            copy=True,
+        )
+        embeddings_array = np.asarray(work_df["embedding"].tolist(), dtype=float)
+        work_df["cluster_id"] = clusterer.fit_predict(embeddings_array)
+
+        clustered_df = work_df[work_df["cluster_id"] != -1]
+        if clustered_df.empty:
+            logger.warning("No significant clusters found (all noise).")
+            return []
+
+        severity_threshold = float(config.hyperparams.lower_path.severity_threshold)
+        candidates: list[tuple[int, pd.DataFrame, float]] = []
+        for cluster_id, group in clustered_df.groupby("cluster_id"):
+            group_df = cast(pd.DataFrame, group)
+            severity = self._calculate_severity(group_df)
+            if severity < severity_threshold:
+                continue
+            candidates.append((int(cluster_id), group_df, severity))
+        return candidates
+
     def process_data(
         self, topics_df: pd.DataFrame, now: datetime | None = None
     ) -> pd.DataFrame:
@@ -141,27 +193,9 @@ class LowerPathAnalyzer(BaseAnalyzer):
                 return pd.DataFrame()
 
         logger.info("Clustering global topics using HDBSCAN...")
-        clusterer = HDBSCAN(
-            min_cluster_size=min_cluster_size,
-            metric="euclidean",
-            copy=True,
-        )
-        embeddings_array = np.asarray(topics_df["embedding"].tolist(), dtype=float)
-        topics_df["cluster_id"] = clusterer.fit_predict(embeddings_array)
-
-        clustered_df = topics_df[topics_df["cluster_id"] != -1]
-        if clustered_df.empty:
-            logger.warning("No significant clusters found (all noise).")
+        candidates = self.cluster_topics_offline(topics_df, now=self.current_time)
+        if not candidates:
             return pd.DataFrame()
-
-        severity_threshold = float(config.hyperparams.lower_path.severity_threshold)
-        candidates: list[tuple[int, pd.DataFrame, float]] = []
-        for cluster_id, group in clustered_df.groupby("cluster_id"):
-            group = cast(pd.DataFrame, group)
-            severity = self._calculate_severity(group)
-            if severity < severity_threshold:
-                continue
-            candidates.append((int(cluster_id), group, severity))
 
         results = self._parallel_map(
             lambda item: self._generate_global_trend_summary(*item), candidates

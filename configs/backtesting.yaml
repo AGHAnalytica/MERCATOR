@@ -161,7 +161,11 @@ backtesting:
   # day-by-day TickRunner simulation over historical news archives.
   # ----------------------------------------------------------------------------
   replay:
-    ingest_batch_size: 250            # Number of articles processed per LLM checkpoint batch into historical FeatureStore
+    # LLM transport mode for historical backtesting:
+    # - "realtime": standard synchronous OpenAI API calls (same transport as live ticks)
+    # - "batch": 4-wave OpenAI Batch API JSONL jobs (-50% API cost, resumable manifests)
+    llm_mode: "realtime"
+    ingest_batch_size: 250            # Number of articles processed per LLM checkpoint batch in "realtime" mode
     tick_frequency: "1D"              # Pandas frequency string for simulated ticks ("1D" = daily, "B" = business days, "6h" = 4x/day)
     decision_hour_utc: 16             # Decision hour in decision_timezone (16 in "America/New_York" = exact DST-aware NYSE close: 20:00 UTC EDT / 21:00 UTC EST)
     decision_minute_utc: 0            # Decision minute (0 - 59)
@@ -169,4 +173,14 @@ backtesting:
     signal_flush_every: 50            # Number of replayed ticks buffered before checkpointing SignalLog to Parquet
     retain_window_hours: 1000000.0    # Effectively infinite FeatureStore retention (> 100 years) so historical features are never pruned
     skip_empty_windows: true          # true: skip dates that have zero cached topics in the lookback window
+
+  # ----------------------------------------------------------------------------
+  # 9. OpenAI Batch API Settings (OpenAIBatchConfig)
+  # Used only when replay.llm_mode == "batch" (or CLI `--llm-mode batch`).
+  # ----------------------------------------------------------------------------
+  openai_batch:
+    completion_window: "24h"          # OpenAI Batch API SLA window (currently only "24h" is supported)
+    poll_interval_seconds: 30.0       # Seconds between batch job status polls
+    max_requests_per_batch: 40000     # Max JSONL requests per uploaded shard (OpenAI limit: 50,000)
+    max_batch_bytes: 150000000        # Max UTF-8 bytes per uploaded shard (~150 MB; OpenAI limit: 200 MB)
 

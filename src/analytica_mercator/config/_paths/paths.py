@@ -43,6 +43,7 @@ class HistoricalPaths(BaseModel):
     universe_instruments: Path = Path("data/historical/market/universe_instruments.csv")
     feature_store: Path = Path("data/historical/replay/topic_features.parquet")
     signal_log: Path = Path("data/historical/replay/signals_log.parquet")
+    batch_dir: Path = Path("data/historical/replay/openai_batches")
 
     @field_validator("*", mode="before")
     @classmethod

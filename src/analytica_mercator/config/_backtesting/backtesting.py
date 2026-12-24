@@ -1,5 +1,7 @@
 """Backtesting configuration schemas for date ranges, fetchers, and PyBroker."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -97,11 +99,21 @@ class PyBrokerStrategyConfig(BaseModel):
     benchmark_symbol: str = "SPY"
 
 
+class OpenAIBatchConfig(BaseModel):
+    """Settings for asynchronous OpenAI Batch API backtest execution (-50% cost)."""
+
+    completion_window: Literal["24h"] = "24h"
+    poll_interval_seconds: float = Field(default=30.0, gt=0.0)
+    max_requests_per_batch: int = Field(default=40_000, ge=1, le=50_000)
+    max_batch_bytes: int = Field(default=150_000_000, ge=1_024)
+
+
 class HistoricalReplayConfig(BaseModel):
     """Parameters for batch historical feature ingestion and chronological tick
     replay.
     """
 
+    llm_mode: Literal["realtime", "batch"] = "realtime"
     ingest_batch_size: int = 250
     tick_frequency: str = "1D"
     decision_hour_utc: int = 21
@@ -123,3 +135,4 @@ class BacktestingConfig(BaseModel):
     filtering: NewsFilteringConfig = NewsFilteringConfig()
     strategy: PyBrokerStrategyConfig = PyBrokerStrategyConfig()
     replay: HistoricalReplayConfig = HistoricalReplayConfig()
+    openai_batch: OpenAIBatchConfig = OpenAIBatchConfig()

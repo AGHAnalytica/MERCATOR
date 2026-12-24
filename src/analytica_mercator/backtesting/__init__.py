@@ -5,6 +5,7 @@ Provides data acquisition for historical news and prices, simulation engines,
 and performance attribution metrics.
 """
 
+from .batch_runner import BatchBacktestOrchestrator
 from .data import (
     DEFAULT_MACRO_TICKERS,
     AlpacaHistoricalFetcher,
@@ -48,6 +49,7 @@ __all__ = [
     "PYBROKER_PANEL_COLUMNS",
     "BacktestDataLoader",
     "BacktestRunOutput",
+    "BatchBacktestOrchestrator",
     "PyBrokerBacktester",
     "HistoricalReplayer",
     "build_universe_instruments_csv",

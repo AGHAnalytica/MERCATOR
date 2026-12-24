@@ -52,6 +52,14 @@ analytica\_mercator.backtesting.data.xfinlink\_client module
    :show-inheritance:
    :undoc-members:
 
+analytica\_mercator.backtesting.batch\_runner module
+----------------------------------------------------
+
+.. automodule:: analytica_mercator.backtesting.batch_runner
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 analytica\_mercator.backtesting.data\_loader module
 ---------------------------------------------------
 
