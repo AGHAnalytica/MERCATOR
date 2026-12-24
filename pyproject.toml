@@ -101,6 +101,7 @@ main = "analytica_mercator.main:main"
 
 [project.optional-dependencies]
 backtest = [
+    "datasets>=2.18.0",
     "yfinance>=0.2.36",
 ]
 dev = [

@@ -13,6 +13,12 @@ from .clean_news import (
     load_universe_tickers,
     process_historical_data,
 )
+from .hf_news import (
+    ingest_hf_financial_news,
+    normalize_record,
+    publisher_name,
+    write_partitioned_articles,
+)
 from .price_fetcher import DEFAULT_MACRO_TICKERS, YahooPriceFetcher
 from .xfinlink_client import XfinlinkClient
 
@@ -28,6 +34,10 @@ __all__ = [
     "is_macro_event",
     "extract_explicit_tickers",
     "load_universe_tickers",
+    "ingest_hf_financial_news",
+    "normalize_record",
+    "publisher_name",
+    "write_partitioned_articles",
     "YahooPriceFetcher",
     "DEFAULT_MACRO_TICKERS",
     "XfinlinkClient",

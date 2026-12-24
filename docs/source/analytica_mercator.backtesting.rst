@@ -20,6 +20,14 @@ analytica\_mercator.backtesting.data.clean\_news module
    :show-inheritance:
    :undoc-members:
 
+analytica\_mercator.backtesting.data.hf\_news module
+----------------------------------------------------
+
+.. automodule:: analytica_mercator.backtesting.data.hf_news
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 analytica\_mercator.backtesting.data.price\_fetcher module
 ----------------------------------------------------------
 
