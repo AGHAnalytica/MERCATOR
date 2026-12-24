@@ -2,7 +2,9 @@
 
 import glob
 import logging
+import os
 import re
+import uuid
 from pathlib import Path
 
 import pandas as pd
@@ -143,6 +145,18 @@ def _infer_provider_from_path(file_path: Path, root_dir: Path) -> str:
     return "unknown"
 
 
+_YEAR_PARTITION_RE = re.compile(r"^year=(\d{4})$")
+
+
+def _extract_partition_year(file_path: Path) -> int | None:
+    """Return integer year from a Hive ``year=YYYY`` path component, if present."""
+    for part in file_path.parts:
+        match = _YEAR_PARTITION_RE.match(part)
+        if match:
+            return int(match.group(1))
+    return None
+
+
 def filter_historical_news(
     input_dir: Path | None = None,
     output_path: Path | None = None,
@@ -154,15 +168,15 @@ def filter_historical_news(
 ) -> pd.DataFrame:
     """Filter multi-source historical news Parquet files and save a unified corpus.
 
-    Reads one provider subdirectory when ``provider`` is specified, or recursively
-    ingests and cross-deduplicates all providers under
-    ``config.paths.historical.news_raw_dir``.
+    Streams Parquet files one by one with Hive ``year=YYYY`` partition pruning and
+    cross-provider SHA-256 deduplication so multi-million-row raw archives filter
+    within bounded memory.
 
     Args:
         input_dir: Directory containing partitioned Parquet files (or single file).
         output_path: Target output Parquet file path.
-        start_date: Earliest date string (``YYYY-MM-DD``).
-        end_date: Latest date string (``YYYY-MM-DD``).
+        start_date: Inclusive earliest date string (``YYYY-MM-DD``).
+        end_date: Inclusive latest date string (``YYYY-MM-DD``).
         min_length: Minimum clean content length threshold.
         instruments_path: Optional path to instruments CSV.
         provider: Optional provider subdirectory name (e.g. ``"alpaca"``, ``"ibkr"``)
@@ -193,79 +207,182 @@ def filter_historical_news(
         logger.error(f"No parquet files found in {input_dir}")
         return pd.DataFrame()
 
-    logger.info(f"Found {len(parquet_files)} parquet file(s) in {input_dir}")
+    start_dt = pd.to_datetime(start_date, utc=True) if start_date else None
+    end_dt: pd.Timestamp | None = None
+    end_exclusive = False
+    if end_date:
+        parsed_end = pd.to_datetime(end_date, utc=True)
+        if "T" not in end_date and ":" not in end_date:
+            end_dt = parsed_end + pd.Timedelta(days=1)
+            end_exclusive = True
+        else:
+            end_dt = parsed_end
+
+    # Prune Hive year=YYYY partitions outside the requested date range before I/O
+    if start_dt is not None or end_dt is not None:
+        min_year = start_dt.year if start_dt is not None else None
+        max_year = (
+            (end_dt - pd.Timedelta(microseconds=1)).year
+            if end_dt is not None and end_exclusive
+            else (end_dt.year if end_dt is not None else None)
+        )
+        selected_files: list[str] = []
+        pruned_files = 0
+        for file_path in parquet_files:
+            part_year = _extract_partition_year(Path(file_path))
+            if part_year is not None and (
+                (min_year is not None and part_year < min_year)
+                or (max_year is not None and part_year > max_year)
+            ):
+                pruned_files += 1
+                continue
+            selected_files.append(file_path)
+        if pruned_files:
+            logger.info(
+                f"Pruned {pruned_files:,} Hive partition file(s) outside "
+                f"[{start_date or '*'} .. {end_date or '*'}]; "
+                f"{len(selected_files):,} remaining."
+            )
+        parquet_files = selected_files
+
+    if not parquet_files:
+        logger.warning(f"No parquet files match timeframe in {input_dir}")
+        return pd.DataFrame()
+
+    logger.info(f"Streaming {len(parquet_files):,} parquet file(s) from {input_dir}")
     target_tickers = load_universe_tickers(instruments_path)
     logger.info(f"Loaded {len(target_tickers)} universe tickers for matching.")
 
-    tables: list[pa.Table] = []
-    for file_path in parquet_files:
+    seen_hashes: set[str] = set()
+    kept_frames: list[pd.DataFrame] = []
+    initial_count = 0
+    after_date_count = 0
+    spam_dropped = 0
+    short_dropped = 0
+    irrelevant_dropped = 0
+    duplicates_dropped = 0
+
+    for idx, file_path in enumerate(parquet_files, start=1):
         tbl = pq.read_table(file_path)
+        if tbl.num_rows == 0:
+            continue
         if "provider" not in tbl.column_names:
             inferred = provider or _infer_provider_from_path(Path(file_path), input_dir)
             tbl = tbl.append_column(
                 "provider", pa.array([inferred] * tbl.num_rows, type=pa.string())
             )
-        tables.append(tbl)
 
-    df = pa.concat_tables(tables, promote_options="permissive").to_pandas()
-    initial_count = len(df)
-    logger.info(f"Initial raw articles count: {initial_count:,}")
+        chunk = tbl.to_pandas()
+        initial_count += len(chunk)
 
-    # Stage 1: Date filtering
-    df["date"] = pd.to_datetime(df["date"], utc=True, errors="coerce")
-    if start_date:
-        start_dt = pd.to_datetime(start_date, utc=True)
-        df = df[df["date"] >= start_dt]
-    if end_date:
-        end_dt = pd.to_datetime(end_date, utc=True)
-        df = df[df["date"] <= end_dt]
-    after_date_count = len(df)
+        # Stage 1: Date filtering
+        chunk["date"] = pd.to_datetime(chunk["date"], utc=True, errors="coerce")
+        if start_dt is not None:
+            chunk = chunk[chunk["date"] >= start_dt]
+        if end_dt is not None:
+            if end_exclusive:
+                chunk = chunk[chunk["date"] < end_dt]
+            else:
+                chunk = chunk[chunk["date"] <= end_dt]
+        after_date_count += len(chunk)
+        if chunk.empty:
+            continue
+
+        # Stage 2: Spam & Automated Scanner Filter
+        mask_spam = chunk["title"].apply(is_spam_title)
+        spam_dropped += int(mask_spam.sum())
+        chunk = chunk[~mask_spam]
+        if chunk.empty:
+            continue
+
+        # Stage 3: Clean HTML and Length check
+        content_clean = chunk["content"].astype(str).apply(strip_html_fragments)
+        mask_short = content_clean.str.len() < min_len
+        short_dropped += int(mask_short.sum())
+        keep_len = ~mask_short
+        chunk = chunk[keep_len]
+        content_clean = content_clean[keep_len]
+        if chunk.empty:
+            continue
+
+        # Stage 4: Universe & Macro Event Relevance
+        explicit_tickers = chunk["content"].apply(extract_explicit_tickers)
+        has_target = explicit_tickers.apply(lambda s: bool(s & target_tickers))
+        is_macro = pd.Series(
+            [
+                is_macro_event(title, content)
+                for title, content in zip(chunk["title"], content_clean, strict=False)
+            ],
+            index=chunk.index,
+            dtype=bool,
+        )
+        is_company_scoped = chunk["provider"].isin(COMPANY_SCOPED_PROVIDERS)
+        mask_relevant = has_target | is_macro | is_company_scoped
+        irrelevant_dropped += int((~mask_relevant).sum())
+        chunk = chunk[mask_relevant].copy()
+        content_clean = content_clean[mask_relevant]
+        if chunk.empty:
+            continue
+
+        # Stage 5: Hash & Cross-File Deduplication
+        hashes = content_clean.apply(generate_doc_hash)
+        unique_mask: list[bool] = []
+        for h in hashes:
+            if h in seen_hashes:
+                unique_mask.append(False)
+                duplicates_dropped += 1
+            else:
+                seen_hashes.add(h)
+                unique_mask.append(True)
+
+        chunk["doc_hash"] = hashes
+        chunk["content"] = content_clean
+        chunk = chunk[unique_mask]
+        if not chunk.empty:
+            kept_frames.append(chunk)
+
+        if idx % 200 == 0 or idx == len(parquet_files):
+            kept_so_far = sum(len(f) for f in kept_frames)
+            logger.info(
+                f"Filtered {idx:,}/{len(parquet_files):,} file(s): "
+                f"raw={initial_count:,}, kept={kept_so_far:,}, "
+                f"dups={duplicates_dropped:,}"
+            )
+
     logger.info(
         f"Articles in timeframe: {after_date_count:,} "
         f"({initial_count - after_date_count:,} dropped)"
     )
-
-    # Stage 2: Spam & Automated Scanner Filter
-    mask_spam = df["title"].apply(is_spam_title)
-    spam_dropped = int(mask_spam.sum())
-    df = df[~mask_spam].copy()
     logger.info(f"Spam digests dropped: {spam_dropped:,}")
-
-    # Stage 3: Clean HTML and Length check
-    df["content_clean"] = df["content"].astype(str).apply(strip_html_fragments)
-    mask_short = df["content_clean"].str.len() < min_len
-    short_dropped = int(mask_short.sum())
-    df = df[~mask_short].copy()
     logger.info(f"Short articles (<{min_len} chars) dropped: {short_dropped:,}")
-
-    # Stage 4: Universe & Macro Event Relevance
-    explicit_tickers = df["content"].apply(extract_explicit_tickers)
-    has_target = explicit_tickers.apply(lambda s: bool(s & target_tickers))
-    is_macro = pd.Series(
-        [
-            is_macro_event(title, content)
-            for title, content in zip(df["title"], df["content_clean"], strict=False)
-        ],
-        index=df.index,
-        dtype=bool,
-    )
-    is_company_scoped = df["provider"].isin(COMPANY_SCOPED_PROVIDERS)
-    mask_relevant = has_target | is_macro | is_company_scoped
-    irrelevant_dropped = int((~mask_relevant).sum())
-    df = df[mask_relevant].copy()
     logger.info(f"Irrelevant non-target articles dropped: {irrelevant_dropped:,}")
-
-    # Stage 5: Hash & Deduplication
-    df["doc_hash"] = df["content_clean"].apply(generate_doc_hash)
-    dup_before = len(df)
-    df = df.drop_duplicates(subset=["doc_hash"]).copy()
-    duplicates_dropped = dup_before - len(df)
     logger.info(f"Duplicate articles dropped: {duplicates_dropped:,}")
 
+    df = (
+        pd.concat(kept_frames, ignore_index=True)
+        if kept_frames
+        else pd.DataFrame(
+            columns=[
+                "doc_hash",
+                "provider",
+                "source",
+                "url",
+                "date",
+                "title",
+                "content",
+            ]
+        )
+    )
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    df["content"] = df["content_clean"]
-    df = df.drop(columns=["content_clean"])
-    df.to_parquet(output_path, index=False, engine="pyarrow")
+    tmp_path = output_path.parent / f".{output_path.name}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        df.to_parquet(tmp_path, index=False, engine="pyarrow")
+        os.replace(tmp_path, output_path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
 
     final_count = len(df)
     reduction = (1 - final_count / initial_count) * 100 if initial_count else 0.0
