@@ -235,12 +235,13 @@ class BatchBacktestOrchestrator:
         logger.info(
             f"Batch ingest Wave 1 (topic_extraction): {len(unseen)} unseen article(s)."
         )
+        max_chars = int(config.hyperparams.models.max_article_chars)
         article_meta: dict[str, dict[str, Any]] = {}
         topic_prompts: list[tuple[str, str]] = []
         for row in unseen.to_dict(orient="records"):
             doc_hash = str(row["doc_hash"])
             title = str(row.get("title", "")).strip()
-            content = str(row.get("content", "")).strip()
+            content = str(row.get("content", "")).strip()[:max_chars]
             if not title and not content:
                 continue
             article_meta[doc_hash] = {

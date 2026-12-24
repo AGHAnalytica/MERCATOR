@@ -6,12 +6,13 @@ instrument universe loading, and Hive-partitioned Parquet persistence via PyArro
 
 import logging
 import os
+import re
 import time
 import uuid
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar, cast
 
 import pandas as pd
 from openai import (
@@ -36,6 +37,13 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 R = TypeVar("R")
+
+_REASONING_MODEL_RE = re.compile(r"^(?:gpt-5|o[134])", re.IGNORECASE)
+
+
+def supports_reasoning_effort(model_name: str) -> bool:
+    """Return True if ``model_name`` accepts OpenAI's ``reasoning_effort`` parameter."""
+    return bool(_REASONING_MODEL_RE.match(model_name.strip()))
 
 
 def _is_transient_rate_limit(exception: BaseException) -> bool:
@@ -195,13 +203,19 @@ class BaseAnalyzer:
             ValueError: If the API returns an empty or refused structured payload.
         """
         models_cfg = config.hyperparams.models
+        model_name = str(models_cfg.llm)
+        parse_kwargs: dict[str, Any] = {
+            "model": model_name,
+            "messages": [{"role": "user", "content": prompt}],
+            "response_format": schema,
+        }
+        effort = models_cfg.reasoning_effort
+        if effort and supports_reasoning_effort(model_name):
+            parse_kwargs["reasoning_effort"] = effort
+
         for attempt in self._build_retrying():
             with attempt:
-                response = self.client.beta.chat.completions.parse(
-                    model=str(models_cfg.llm),
-                    messages=[{"role": "user", "content": prompt}],
-                    response_format=schema,
-                )
+                response = self.client.beta.chat.completions.parse(**parse_kwargs)
                 message = response.choices[0].message
                 parsed = message.parsed
                 if parsed is None:
@@ -210,7 +224,7 @@ class BaseAnalyzer:
                         "OpenAI structured output returned no parsed payload"
                         + (f" (refusal: {refusal})" if refusal else ".")
                     )
-                return parsed
+                return cast(BaseModel, parsed)
         raise RuntimeError("Exhausted OpenAI retry loop.")
 
     def _parallel_map(self, fn: Callable[[T], R], items: Sequence[T]) -> list[R]:

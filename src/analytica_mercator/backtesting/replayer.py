@@ -146,7 +146,12 @@ class HistoricalReplayer:
             Configured :class:`HistoricalReplayer` instance.
         """
         replay_cfg = config.backtesting.replay
-        inst_str = str(instruments_path) if instruments_path is not None else None
+        inst_path = Path(instruments_path) if instruments_path is not None else None
+        if inst_path is None:
+            default_uni = config.paths.historical.universe_instruments
+            if default_uni.exists() and default_uni.stat().st_size > 0:
+                inst_path = default_uni
+        inst_str = str(inst_path) if inst_path is not None else None
         store_path = str(feature_store_path or config.paths.historical.feature_store)
         log_path = str(signal_log_path or config.paths.historical.signal_log)
 

@@ -99,7 +99,8 @@ class TopicExtractor(BaseAnalyzer):
     def _extract_from_article(self, article: Mapping[str, Any]) -> list[ExtractedTopic]:
         """Query the LLM for a single article and return validated topic models."""
         title = str(article.get("title", "")).strip()
-        content = str(article.get("content", "")).strip()
+        max_chars = int(config.hyperparams.models.max_article_chars)
+        content = str(article.get("content", "")).strip()[:max_chars]
 
         if not title and not content:
             return []

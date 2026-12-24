@@ -115,7 +115,7 @@ class HistoricalReplayConfig(BaseModel):
 
     llm_mode: Literal["realtime", "batch"] = "realtime"
     ingest_batch_size: int = 250
-    tick_frequency: str = "1D"
+    tick_frequency: str = "B"
     decision_hour_utc: int = 21
     decision_minute_utc: int = 0
     decision_timezone: str = "UTC"

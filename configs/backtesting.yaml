@@ -166,7 +166,7 @@ backtesting:
     # - "batch": 4-wave OpenAI Batch API JSONL jobs (-50% API cost, resumable manifests)
     llm_mode: "realtime"
     ingest_batch_size: 250            # Number of articles processed per LLM checkpoint batch in "realtime" mode
-    tick_frequency: "1D"              # Pandas frequency string for simulated ticks ("1D" = daily, "B" = business days, "6h" = 4x/day)
+    tick_frequency: "B"               # Pandas frequency string for simulated ticks ("B" = business days, "1D" = calendar days, "6h" = 4x/day)
     decision_hour_utc: 16             # Decision hour in decision_timezone (16 in "America/New_York" = exact DST-aware NYSE close: 20:00 UTC EDT / 21:00 UTC EST)
     decision_minute_utc: 0            # Decision minute (0 - 59)
     decision_timezone: "America/New_York"  # IANA timezone for daily tick timestamps ("America/New_York" for automatic EDT/EST handling, or "UTC")

@@ -19,6 +19,7 @@ from analytica_mercator.core.llm_backend import (
     LLMBackend,
     OpenAIBatchLLMBackend,
     RealtimeLLMBackend,
+    _build_chat_jsonl_line,
     _write_jsonl_shards,
     build_llm_backend,
 )
@@ -494,3 +495,114 @@ def test_run_backtest_cli_parses_llm_mode_and_batch_dir(
     assert args.llm_mode == "batch"
     assert args.batch_dir == tmp_path / "b"
     assert args.skip_pybroker is True
+
+
+def test_openai_batch_backend_isolates_different_runs_and_sets_reasoning_effort(
+    tmp_path: Path,
+) -> None:
+    """Different prompt sets in the same ``batch_dir`` must not collide on manifests."""
+    captured_bodies: list[dict[str, Any]] = []
+
+    def handler(endpoint: str, reqs: list[dict[str, Any]]) -> list[str]:
+        out: list[str] = []
+        for req in reqs:
+            captured_bodies.append(req["body"])
+            payload = json.dumps({"label": f"ok_{req['custom_id']}", "score": 1.0})
+            out.append(
+                json.dumps(
+                    {
+                        "custom_id": req["custom_id"],
+                        "response": {
+                            "status_code": 200,
+                            "body": {"choices": [{"message": {"content": payload}}]},
+                        },
+                    }
+                )
+            )
+        return out
+
+    client = _FakeBatchOpenAIClient(handler, polls_before_complete=1)
+    backend = OpenAIBatchLLMBackend(
+        client=client,  # type: ignore[arg-type]
+        batch_dir=tmp_path / "shared_batches",
+        llm_model="gpt-5-nano",
+        reasoning_effort="low",
+        sleep_fn=lambda _: None,
+    )
+
+    first = backend.parse_structured_batch([("p1", "january")], _DummyOutput, stage="w")
+    second = backend.parse_structured_batch([("p2", "full")], _DummyOutput, stage="w")
+
+    assert set(first.keys()) == {"p1"}
+    assert set(second.keys()) == {"p2"}
+    assert client.create_calls == 2
+    assert captured_bodies[0]["reasoning_effort"] == "low"
+
+    # Non-reasoning models must omit reasoning_effort
+    non_reasoning_line = json.loads(
+        _build_chat_jsonl_line(
+            "id1",
+            "hello",
+            model="gpt-4o-mini",
+            response_format={"type": "json_object"},
+            reasoning_effort="low",
+        )
+    )
+    assert "reasoning_effort" not in non_reasoning_line["body"]
+
+
+def test_batch_orchestrator_truncates_oversized_article_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Truncate giant SEC filings to ``max_article_chars`` before building prompts."""
+    from analytica_mercator.config import config
+
+    monkeypatch.setattr(config.hyperparams.models, "max_article_chars", 500)
+
+    seen_prompts: list[str] = []
+
+    class _CaptureBackend(_ScriptedBackend):
+        def parse_structured_batch(
+            self,
+            items: Sequence[tuple[str, str]],
+            schema: type[SchemaT],
+            *,
+            stage: str,
+        ) -> dict[str, SchemaT]:
+            if stage == "wave1_topics":
+                seen_prompts.extend(prompt for _, prompt in items)
+            return super().parse_structured_batch(items, schema, stage=stage)
+
+    backend = _CaptureBackend()
+    store = FeatureStore(
+        path=str(tmp_path / "features.parquet"), max_window_hours=1_000_000.0
+    )
+    upper = UpperPathAnalyzer.__new__(UpperPathAnalyzer)
+    upper.valid_tickers = {"AAPL"}
+    upper.available_instruments = {"AAPL": "Apple Inc."}
+    upper._mapping_failures = []
+
+    orchestrator = BatchBacktestOrchestrator(
+        backend=backend,
+        store=store,
+        signal_log=SignalLog(path=str(tmp_path / "signals.parquet")),
+        upper=upper,
+        lower=LowerPathAnalyzer.__new__(LowerPathAnalyzer),
+        macro=MacroOverlayAnalyzer.__new__(MacroOverlayAnalyzer),
+        signal=SignalGenerator(),
+    )
+
+    giant_df = pd.DataFrame(
+        [
+            {
+                "doc_hash": "giant_1",
+                "source": "SEC EDGAR",
+                "date": datetime(2025, 1, 15, 14, 0, tzinfo=UTC),
+                "title": "AAPL Form 8-K",
+                "content": "A" * 100_000,
+            }
+        ]
+    )
+    orchestrator.ingest_historical_articles(articles_df=giant_df)
+    assert len(seen_prompts) == 1
+    assert len(seen_prompts[0]) < 5_000

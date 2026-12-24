@@ -17,6 +17,10 @@ hyperparams:
     # Allowed options: "text-embedding-3-small" (1536-d, low cost), "text-embedding-3-large" (3072-d)
     embedding: "text-embedding-3-small"
     embedding_batch_size: 100         # Number of topic texts sent per single embeddings.create() API call (1 - 2048)
+    max_article_chars: 12000          # Hard cap on article body chars sent to TopicExtractor (prevents 400k+ SEC 8-K context overflow)
+    # Reasoning effort for reasoning-capable models (gpt-5*, o1/o3/o4); ignored for non-reasoning models.
+    # Allowed options: "minimal" | "low" | "medium" | "high" | null
+    reasoning_effort: "low"
     # Default single-run upper-path severity formula used by UpperPathAnalyzer.process_data().
     # Allowed options (from SEVERITY_REGISTRY): "dcim" | "baseline" | "abnormal_volume"
     severity_model: "dcim"

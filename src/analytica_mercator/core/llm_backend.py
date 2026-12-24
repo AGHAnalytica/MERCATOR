@@ -6,6 +6,7 @@ backtests can switch between standard synchronous OpenAI calls
 (:class:`OpenAIBatchLLMBackend`) via a single configuration or CLI toggle.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -21,7 +22,10 @@ from openai.lib._parsing import type_to_response_format_param
 from pydantic import BaseModel
 
 from analytica_mercator.config import config
-from analytica_mercator.core.base_analyzer import BaseAnalyzer
+from analytica_mercator.core.base_analyzer import (
+    BaseAnalyzer,
+    supports_reasoning_effort,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -170,19 +174,37 @@ def _build_chat_jsonl_line(
     *,
     model: str,
     response_format: dict[str, Any],
+    reasoning_effort: str | None = None,
 ) -> str:
     """Serialize one ``/v1/chat/completions`` Structured Outputs Batch API line."""
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "response_format": response_format,
+    }
+    if reasoning_effort and supports_reasoning_effort(model):
+        body["reasoning_effort"] = reasoning_effort
     record = {
         "custom_id": custom_id,
         "method": "POST",
         "url": "/v1/chat/completions",
-        "body": {
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            "response_format": response_format,
-        },
+        "body": body,
     }
     return json.dumps(record, ensure_ascii=False)
+
+
+def _compute_stage_fingerprint(
+    endpoint: str,
+    lines: Sequence[str],
+) -> str:
+    """Compute a deterministic SHA-256 fingerprint over a stage's JSONL requests."""
+    hasher = hashlib.sha256()
+    hasher.update(endpoint.encode("utf-8"))
+    hasher.update(b"\n")
+    for line in lines:
+        hasher.update(line.encode("utf-8"))
+        hasher.update(b"\n")
+    return hasher.hexdigest()
 
 
 def _build_embedding_jsonl_line(
@@ -271,6 +293,7 @@ class OpenAIBatchLLMBackend(LLMBackend):
         llm_model: str | None = None,
         embedding_model: str | None = None,
         embedding_batch_size: int | None = None,
+        reasoning_effort: str | None = None,
         completion_window: str | None = None,
         poll_interval_seconds: float | None = None,
         max_requests_per_batch: int | None = None,
@@ -313,6 +336,11 @@ class OpenAIBatchLLMBackend(LLMBackend):
         self.embedding_batch_size = int(
             embedding_batch_size or models_cfg.embedding_batch_size
         )
+        self.reasoning_effort = (
+            reasoning_effort
+            if reasoning_effort is not None
+            else models_cfg.reasoning_effort
+        )
         self.completion_window = str(completion_window or batch_cfg.completion_window)
         self.poll_interval_seconds = float(
             poll_interval_seconds
@@ -341,7 +369,8 @@ class OpenAIBatchLLMBackend(LLMBackend):
         if not lines:
             return []
 
-        stage_dir = self.batch_dir / stage
+        fingerprint = _compute_stage_fingerprint(endpoint, lines)
+        stage_dir = self.batch_dir / stage / fingerprint[:12]
         stage_dir.mkdir(parents=True, exist_ok=True)
         manifest_path = stage_dir / f"{stage}_manifest.json"
 
@@ -363,6 +392,7 @@ class OpenAIBatchLLMBackend(LLMBackend):
             manifest = {
                 "stage": stage,
                 "endpoint": endpoint,
+                "input_fingerprint": fingerprint,
                 "total_requests": len(lines),
                 "shards": [
                     {
@@ -491,6 +521,7 @@ class OpenAIBatchLLMBackend(LLMBackend):
                 prompt,
                 model=self.llm_model,
                 response_format=response_format,
+                reasoning_effort=self.reasoning_effort,
             )
             for custom_id, prompt in items
         ]

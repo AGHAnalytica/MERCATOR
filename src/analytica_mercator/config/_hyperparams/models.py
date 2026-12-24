@@ -1,6 +1,10 @@
 """OpenAI model identifiers, concurrency limits, and retry policy parameters."""
 
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+ReasoningEffortLevel = Literal["minimal", "low", "medium", "high"]
 
 
 class ModelsHyperparams(BaseModel):
@@ -11,6 +15,8 @@ class ModelsHyperparams(BaseModel):
     llm: str
     embedding: str
     embedding_batch_size: int = 100
+    max_article_chars: int = Field(default=12_000, ge=500)
+    reasoning_effort: ReasoningEffortLevel | None = "low"
     severity_model: str
     max_workers: int = 2
     request_delay: float = 0.2
