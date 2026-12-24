@@ -1,6 +1,7 @@
 """Text cleaning, timestamp normalization, and document hashing utilities."""
 
 import hashlib
+import html
 import logging
 import re
 import unicodedata
@@ -84,18 +85,20 @@ def clean_html_content(raw_html: str) -> str:
 def strip_html_fragments(raw_html: str) -> str:
     """Fast regex-based HTML tag stripper for pre-extracted HTML snippets/fragments.
 
-    Comparison signs in plain text (``"< 40%"``) are preserved.
+    Comparison signs in plain text (``"< 40%"``) are preserved, and HTML entities
+    such as ``&#8217;`` or ``&amp;`` are decoded into plain Unicode characters.
 
     Args:
         raw_html: HTML fragment or plain text string.
 
     Returns:
-        Normalized plain text without HTML tags.
+        Normalized plain text without HTML tags or raw HTML entities.
     """
     if not raw_html or not isinstance(raw_html, str):
         return ""
     stripped = _HTML_TAG_RE.sub(" ", raw_html)
-    return normalize_plain_text(stripped)
+    unescaped = html.unescape(stripped)
+    return normalize_plain_text(unescaped)
 
 
 def is_valid_article(clean_text: str, min_length: int = MIN_ARTICLE_LENGTH) -> bool:
@@ -152,7 +155,68 @@ _URL_DOMAIN_TO_SOURCE: dict[str, str] = {
     "seekingalpha.com": "Seeking Alpha",
     "fool.com": "Motley Fool",
     "investing.com": "Investing.com",
+    "nasdaq.com": "Nasdaq",
+    "cnn.com": "CNN",
+    "nytimes.com": "New York Times",
+    "businessinsider.com": "Business Insider",
+    "theguardian.com": "The Guardian",
+    "washingtonpost.com": "Washington Post",
+    "politico.com": "Politico",
+    "thehill.com": "The Hill",
+    "latimes.com": "Los Angeles Times",
+    "nbcnews.com": "NBC News",
+    "huffpost.com": "HuffPost",
+    "vox.com": "Vox",
+    "forbes.com": "Forbes",
+    "barrons.com": "Barron's",
+    "investors.com": "Investor's Business Daily",
+    "zacks.com": "Zacks",
+    "mtnewswires.com": "MT Newswires",
 }
+
+_SOURCE_NAME_ALIASES: dict[str, str] = {
+    "nasdaq": "Nasdaq",
+    "cnn": "CNN",
+    "the new york times": "New York Times",
+    "new york times": "New York Times",
+    "business insider": "Business Insider",
+    "the guardian": "The Guardian",
+    "the washington post": "Washington Post",
+    "washington post": "Washington Post",
+    "politico": "Politico",
+    "the hill": "The Hill",
+    "los angeles times": "Los Angeles Times",
+    "nbc news": "NBC News",
+    "huffpost": "HuffPost",
+    "vox": "Vox",
+    "forbes": "Forbes",
+    "barron's": "Barron's",
+    "zacks": "Zacks",
+    "mt newswires": "MT Newswires",
+}
+
+_DOMAIN_SUFFIX_RULES: tuple[tuple[str, str], ...] = tuple(
+    (f".{domain}", canonical)
+    for domain, canonical in sorted(
+        _URL_DOMAIN_TO_SOURCE.items(), key=lambda kv: len(kv[0]), reverse=True
+    )
+)
+
+
+def _canonicalize_source_value(
+    raw_value: str,
+    canonical_map: dict[str, str],
+) -> str:
+    """Resolve exact aliases and subdomain hosts to a canonical publisher name."""
+    lowered = raw_value.lower().removeprefix("www.")
+    exact = canonical_map.get(lowered)
+    if exact is not None:
+        return exact
+    if "." in lowered and " " not in lowered:
+        for suffix, canonical in _DOMAIN_SUFFIX_RULES:
+            if lowered.endswith(suffix):
+                return canonical
+    return raw_value
 
 
 def _infer_source_from_url(url: object) -> str:
@@ -170,9 +234,10 @@ def normalize_source_column(df: pd.DataFrame) -> pd.DataFrame:
     """Standardize the publisher column name to ``source_name`` across pipelines.
 
     Normalizes publishers to canonical display names (e.g. ``"benzinga"`` ->
-    ``"Benzinga"``) and infers the publisher from the ``url`` column when
-    ``source_name`` is blank or null so credibility weights and DCIM per-source
-    echo-chamber penalties remain consistent.
+    ``"Benzinga"``, ``"uk.reuters.com"`` -> ``"Reuters"``) and infers the
+    publisher from the ``url`` column when ``source_name`` is blank or null so
+    credibility weights and DCIM per-source echo-chamber penalties stay
+    consistent.
 
     Args:
         df: Articles DataFrame that may use either ``source`` or ``source_name``.
@@ -196,9 +261,12 @@ def normalize_source_column(df: pd.DataFrame) -> pd.DataFrame:
                 cleaned = cleaned.where(~blank_mask, "unknown")
         canonical_map = {
             **{domain.lower(): name for domain, name in _URL_DOMAIN_TO_SOURCE.items()},
+            **_SOURCE_NAME_ALIASES,
             **{str(k).strip().lower(): str(k).strip() for k in config.sources},
         }
-        lower_cleaned = cleaned.str.lower().str.removeprefix("www.")
-        mapped = lower_cleaned.map(canonical_map)
-        out["source_name"] = mapped.fillna(cleaned)
+        unique_values = cleaned.unique()
+        resolved_lookup = {
+            val: _canonicalize_source_value(val, canonical_map) for val in unique_values
+        }
+        out["source_name"] = cleaned.map(resolved_lookup)
     return out

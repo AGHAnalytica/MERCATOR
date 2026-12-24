@@ -131,7 +131,29 @@ def test_strip_html_fragments_mixes_markup_and_comparisons():
 
 
 def test_normalize_source_column():
-    df = pd.DataFrame([{"source": "BBC", "title": "News"}])
+    df = pd.DataFrame(
+        [
+            {"source": "BBC", "title": "News"},
+            {"source": "uk.reuters.com", "title": "UK Wire"},
+            {"source": "nasdaq.com", "title": "Nasdaq Piece"},
+            {"source": "money.cnn.com", "title": "CNN Piece"},
+            {"source": "the new york times", "title": "NYT Piece"},
+        ]
+    )
     normalized = normalize_source_column(df)
     assert "source_name" in normalized.columns
-    assert normalized.iloc[0]["source_name"] == "BBC"
+    assert list(normalized["source_name"]) == [
+        "BBC",
+        "Reuters",
+        "Nasdaq",
+        "CNN",
+        "New York Times",
+    ]
+
+
+def test_strip_html_fragments_decodes_entities():
+    """Decode HTML character references after stripping markup."""
+    snippet = "<p>Apple Inc.&#8217;s Q4 &amp; Q1 guidance beat expectations.</p>"
+    assert strip_html_fragments(snippet) == (
+        "Apple Inc.\u2019s Q4 & Q1 guidance beat expectations."
+    )

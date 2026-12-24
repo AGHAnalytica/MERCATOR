@@ -1167,3 +1167,66 @@ def test_pybroker_backtester_benchmark_and_excess_metrics(tmp_path):
     )
     assert set(no_bench["variant"]) == {"baseline_16h", "dcim_16h"}
     assert "excess_return_vs_benchmark_pct" not in no_bench.columns
+
+
+def test_filter_historical_news_matches_html_wrapped_tickers_and_dedups_revisions(
+    tmp_path,
+):
+    """Extract Benzinga HTML-wrapped tickers and drop same-publisher revisions."""
+    raw_dir = tmp_path / "raw" / "alpaca" / "year=2025" / "month=01"
+    raw_dir.mkdir(parents=True)
+    inst_csv = tmp_path / "inst.csv"
+    pd.DataFrame({"ticker": ["AAPL"]}).to_csv(inst_csv, index=False)
+
+    body_v1 = (
+        "<p><strong>Apple Inc.</strong> "
+        '(NASDAQ: <a class="ticker" href="https://www.benzinga.com/quote/AAPL">'
+        "AAPL</a>) unveiled new MacBook hardware and raised Q1 guidance across "
+        "every major geographic region with record services revenue and strong "
+        "enterprise adoption reported across North America and Europe.</p>"
+    )
+    body_v2 = body_v1 + "<p>Updated with analyst commentary two seconds later.</p>"
+    reuters_body = (
+        "Apple Inc. (NASDAQ: AAPL) unveiled new MacBook hardware and raised Q1 "
+        "guidance across every major geographic region with strong institutional "
+        "demand reported by independent supply-chain checks across Asia and Europe."
+    )
+
+    pd.DataFrame(
+        [
+            {
+                "doc_hash": "a1",
+                "source": "benzinga",
+                "url": "https://www.benzinga.com/news/1",
+                "date": "2025-01-15T14:00:00Z",
+                "title": "Apple Unveils New MacBook Lineup",
+                "content": body_v1,
+            },
+            {
+                "doc_hash": "a2",
+                "source": "benzinga",
+                "url": "https://www.benzinga.com/news/1",
+                "date": "2025-01-15T14:00:02Z",
+                "title": "Apple Unveils New MacBook Lineup",
+                "content": body_v2,
+            },
+            {
+                "doc_hash": "r1",
+                "source": "uk.reuters.com",
+                "url": "https://uk.reuters.com/article/1",
+                "date": "2025-01-15T14:05:00Z",
+                "title": "Apple Unveils New MacBook Lineup",
+                "content": reuters_body,
+            },
+        ]
+    ).to_parquet(raw_dir / "batch.parquet", index=False)
+
+    out_file = tmp_path / "corpus" / "news_filtered.parquet"
+    filtered = filter_historical_news(
+        input_dir=tmp_path / "raw",
+        output_path=out_file,
+        instruments_path=inst_csv,
+    )
+    # Benzinga v2 same-day revision dropped; Reuters cross-publisher coverage kept!
+    assert len(filtered) == 2
+    assert set(filtered["source"]) == {"Benzinga", "Reuters"}

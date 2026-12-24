@@ -61,8 +61,15 @@ MACRO_PATTERNS = [
 ]
 
 TAG_PATTERN = re.compile(r'href="/stock/([A-Za-z0-9\.\-]+)#', re.I)
+BENZINGA_QUOTE_PATTERN = re.compile(
+    r'href="https?://(?:www\.)?benzinga\.com/quote/([A-Za-z0-9\.\-]+)"',
+    re.I,
+)
 CASHTAG_PATTERN = re.compile(r"\$([A-Z]{1,5})\b")
-EXCHANGE_PATTERN = re.compile(r"\b(NYSE|NASDAQ|AMEX):\s*([A-Z]{1,5})\b")
+EXCHANGE_PATTERN = re.compile(
+    r"\b(NYSE|NASDAQ|AMEX|CBOE|ARCA):\s*([A-Z]{1,5}(?:\.[A-Z])?)\b"
+)
+_TITLE_DEDUP_RE = re.compile(r"\W+")
 
 
 def is_spam_title(title: str | None) -> bool:
@@ -84,9 +91,17 @@ def extract_explicit_tickers(text: str) -> set[str]:
     if not text or not isinstance(text, str):
         return set()
     stock_links = {match.upper() for match in TAG_PATTERN.findall(text)}
+    quote_links = {match.upper() for match in BENZINGA_QUOTE_PATTERN.findall(text)}
     cashtags = {match.upper() for match in CASHTAG_PATTERN.findall(text)}
     exchanges = {match[1].upper() for match in EXCHANGE_PATTERN.findall(text)}
-    return stock_links | cashtags | exchanges
+    return stock_links | quote_links | cashtags | exchanges
+
+
+def _normalized_title_key(title: object) -> str:
+    """Return lowercase alphanumeric key used for same-publisher same-day dedup."""
+    if not isinstance(title, str) or not title:
+        return ""
+    return _TITLE_DEDUP_RE.sub("", title.lower())
 
 
 def load_universe_tickers(
@@ -255,6 +270,7 @@ def filter_historical_news(
     logger.info(f"Loaded {len(target_tickers)} universe tickers for matching.")
 
     seen_hashes: set[str] = set()
+    seen_publisher_headlines: set[tuple[str, str, str]] = set()
     kept_frames: list[pd.DataFrame] = []
     initial_count = 0
     after_date_count = 0
@@ -262,6 +278,7 @@ def filter_historical_news(
     short_dropped = 0
     irrelevant_dropped = 0
     duplicates_dropped = 0
+    headline_duplicates_dropped = 0
 
     for idx, file_path in enumerate(parquet_files, start=1):
         tbl = pq.read_table(file_path)
@@ -307,8 +324,26 @@ def filter_historical_news(
             continue
 
         # Stage 4: Universe & Macro Event Relevance
-        explicit_tickers = chunk["content"].apply(extract_explicit_tickers)
-        has_target = explicit_tickers.apply(lambda s: bool(s & target_tickers))
+        # Match against raw HTML (href="/stock/..." / quote links), stripped plain
+        # text (where tags like ``NASDAQ: <a ...>AAPL</a>`` collapse to
+        # ``NASDAQ: AAPL``), and the title.
+        has_target = pd.Series(
+            [
+                bool(
+                    (
+                        extract_explicit_tickers(raw_body)
+                        | extract_explicit_tickers(clean_body)
+                        | extract_explicit_tickers(title)
+                    )
+                    & target_tickers
+                )
+                for raw_body, clean_body, title in zip(
+                    chunk["content"], content_clean, chunk["title"], strict=False
+                )
+            ],
+            index=chunk.index,
+            dtype=bool,
+        )
         is_macro = pd.Series(
             [
                 is_macro_event(title, content)
@@ -325,23 +360,35 @@ def filter_historical_news(
         if chunk.empty:
             continue
 
-        # Stage 5: Hash & Cross-File Deduplication
+        # Stage 5: Canonical Source, Hash & Same-Publisher Same-Day Deduplication
+        normalized = normalize_source_column(chunk)
+        chunk = normalized.rename(columns={"source_name": "source"})
         hashes = content_clean.apply(generate_doc_hash)
+        day_strings = chunk["date"].dt.strftime("%Y-%m-%d")
+
         unique_mask: list[bool] = []
-        for h in hashes:
-            if h in seen_hashes:
+        for doc_hash, src, title, day_str in zip(
+            hashes, chunk["source"], chunk["title"], day_strings, strict=False
+        ):
+            if doc_hash in seen_hashes:
                 unique_mask.append(False)
                 duplicates_dropped += 1
-            else:
-                seen_hashes.add(h)
-                unique_mask.append(True)
+                continue
+            title_key = _normalized_title_key(title)
+            headline_key = (str(src).lower(), title_key, str(day_str))
+            if title_key and headline_key in seen_publisher_headlines:
+                unique_mask.append(False)
+                headline_duplicates_dropped += 1
+                continue
+            seen_hashes.add(doc_hash)
+            if title_key:
+                seen_publisher_headlines.add(headline_key)
+            unique_mask.append(True)
 
         chunk["doc_hash"] = hashes
         chunk["content"] = content_clean
         chunk = chunk[unique_mask]
         if not chunk.empty:
-            normalized = normalize_source_column(chunk)
-            chunk = normalized.rename(columns={"source_name": "source"})
             kept_frames.append(chunk)
 
         if idx % 200 == 0 or idx == len(parquet_files):
@@ -349,7 +396,8 @@ def filter_historical_news(
             logger.info(
                 f"Filtered {idx:,}/{len(parquet_files):,} file(s): "
                 f"raw={initial_count:,}, kept={kept_so_far:,}, "
-                f"dups={duplicates_dropped:,}"
+                f"dups={duplicates_dropped:,}, "
+                f"headline_dups={headline_duplicates_dropped:,}"
             )
 
     logger.info(
@@ -359,7 +407,11 @@ def filter_historical_news(
     logger.info(f"Spam digests dropped: {spam_dropped:,}")
     logger.info(f"Short articles (<{min_len} chars) dropped: {short_dropped:,}")
     logger.info(f"Irrelevant non-target articles dropped: {irrelevant_dropped:,}")
-    logger.info(f"Duplicate articles dropped: {duplicates_dropped:,}")
+    logger.info(f"Duplicate articles dropped (exact hash): {duplicates_dropped:,}")
+    logger.info(
+        "Duplicate articles dropped (same-publisher same-day headline): "
+        f"{headline_duplicates_dropped:,}"
+    )
 
     df = (
         pd.concat(kept_frames, ignore_index=True)
