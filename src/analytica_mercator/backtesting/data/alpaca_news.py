@@ -282,11 +282,39 @@ def fetch_alpaca_historical_news(
 
 
 if __name__ == "__main__":
+    import argparse
+
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s - [%(levelname)s] - %(name)s - %(message)s",
     )
+    parser = argparse.ArgumentParser(
+        description="Fetch historical financial news from Alpaca API."
+    )
+    parser.add_argument(
+        "--start-date",
+        type=str,
+        default=None,
+        help="Start date YYYY-MM-DD (defaults to config.backtesting.timeframe).",
+    )
+    parser.add_argument(
+        "--end-date",
+        type=str,
+        default=None,
+        help="End date YYYY-MM-DD (defaults to config.backtesting.timeframe).",
+    )
+    parser.add_argument(
+        "--max-articles",
+        type=int,
+        default=None,
+        help="Optional cap on total fetched articles.",
+    )
+    cli_args = parser.parse_args()
     try:
-        fetch_alpaca_historical_news()
+        fetch_alpaca_historical_news(
+            start_date=cli_args.start_date,
+            end_date=cli_args.end_date,
+            max_articles=cli_args.max_articles,
+        )
     except Exception as e:
         logger.error(f"Failed to fetch historical news: {e}")

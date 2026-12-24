@@ -20,7 +20,7 @@ hyperparams:
     # Default single-run upper-path severity formula used by UpperPathAnalyzer.process_data().
     # Allowed options (from SEVERITY_REGISTRY): "dcim" | "baseline" | "abnormal_volume"
     severity_model: "dcim"
-    max_workers: 2                    # ThreadPoolExecutor concurrency for parallel LLM requests (increase with higher rate tier)
+    max_workers: 4                    # ThreadPoolExecutor concurrency for parallel live LLM requests (use Batch API for large backtests)
     request_delay: 0.2                # Minimum delay in seconds between LLM calls per worker to prevent HTTP 429
     retry_attempts: 12                # Tenacity max retry attempts on RateLimitError / APITimeoutError
     retry_min_wait: 4.0               # Initial exponential-backoff wait in seconds

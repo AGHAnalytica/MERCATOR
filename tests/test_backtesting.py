@@ -1096,3 +1096,74 @@ def test_pybroker_strategy_config_hysteresis_band_bounds():
         PyBrokerStrategyConfig(hysteresis_band=-0.01)
     with pytest.raises(ValidationError):
         PyBrokerStrategyConfig(hysteresis_band=1.01)
+
+
+def test_pybroker_backtester_benchmark_and_excess_metrics(tmp_path):
+    """Run SPY buy-and-hold benchmark alongside variants and verify excess metrics."""
+    xfl_dir, signals_df = _create_synthetic_backtest_fixtures(tmp_path)
+    mkt_dir = tmp_path / "market_prices"
+    mkt_dir.mkdir(parents=True, exist_ok=True)
+
+    dates = pd.bdate_range("2024-01-02", periods=15)
+    spy_close = [470.0 + i * 1.5 for i in range(len(dates))]
+    pd.DataFrame(
+        {
+            "date": dates,
+            "open": [c - 0.5 for c in spy_close],
+            "high": [c + 1.0 for c in spy_close],
+            "low": [c - 1.0 for c in spy_close],
+            "close": spy_close,
+            "volume": [50_000_000] * len(dates),
+        }
+    ).to_parquet(mkt_dir / "SPY_daily.parquet", index=False)
+
+    loader = BacktestDataLoader(
+        xfinlink_dir=xfl_dir,
+        market_prices_dir=mkt_dir,
+        universe_index="sp500",
+    )
+    strat_cfg = PyBrokerStrategyConfig(
+        initial_cash=100_000.0,
+        fee_mode="order_percent",
+        fee_amount=0.05,
+        max_long_positions=5,
+        holding_period_bars=2,
+        min_confidence=0.20,
+        position_sizing="confidence",
+        max_position_weight=0.25,
+        enforce_point_in_time_universe=True,
+        exit_on_last_bar=True,
+        benchmark_symbol="SPY",
+    )
+    backtester = PyBrokerBacktester(
+        data_loader=loader,
+        strategy_config=strat_cfg,
+        start_date="2024-01-01",
+        end_date="2024-01-31",
+    )
+
+    bench = backtester.run_benchmark()
+    assert bench.variant == "benchmark_SPY"
+    assert bench.metrics["trade_count"] == 1.0
+    assert bench.metrics["total_return_pct"] > 0.0
+
+    summary = backtester.run_all_variants(
+        signals_df=signals_df,
+        save_outputs=False,
+        include_benchmark=True,
+    )
+    assert set(summary["variant"]) == {"baseline_16h", "dcim_16h", "benchmark_SPY"}
+    assert "excess_return_vs_benchmark_pct" in summary.columns
+    assert "sharpe_diff_vs_benchmark" in summary.columns
+    bench_row = summary[summary["variant"] == "benchmark_SPY"].iloc[0]
+    assert bench_row["excess_return_vs_benchmark_pct"] == pytest.approx(0.0)
+    assert bench_row["sharpe_diff_vs_benchmark"] == pytest.approx(0.0)
+
+    # Disabling benchmark omits benchmark_SPY row
+    no_bench = backtester.run_all_variants(
+        signals_df=signals_df,
+        save_outputs=False,
+        include_benchmark=False,
+    )
+    assert set(no_bench["variant"]) == {"baseline_16h", "dcim_16h"}
+    assert "excess_return_vs_benchmark_pct" not in no_bench.columns

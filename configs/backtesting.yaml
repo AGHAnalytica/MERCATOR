@@ -152,6 +152,8 @@ backtesting:
     use_adjusted_close: true
     # Default severity variant from configs/severity.yaml evaluated by run_variant() when none is specified
     default_variant: "dcim_16h"
+    # Buy-and-hold benchmark ticker evaluated alongside variants in run_all_variants() ("" disables benchmark)
+    benchmark_symbol: "SPY"
 
   # ----------------------------------------------------------------------------
   # 8. Historical Signal Replay (HistoricalReplayConfig)
@@ -161,9 +163,9 @@ backtesting:
   replay:
     ingest_batch_size: 250            # Number of articles processed per LLM checkpoint batch into historical FeatureStore
     tick_frequency: "1D"              # Pandas frequency string for simulated ticks ("1D" = daily, "B" = business days, "6h" = 4x/day)
-    decision_hour_utc: 21             # Decision hour in decision_timezone (e.g. 21 in UTC, or 16 in "America/New_York" for exact DST-aware NYSE close)
+    decision_hour_utc: 16             # Decision hour in decision_timezone (16 in "America/New_York" = exact DST-aware NYSE close: 20:00 UTC EDT / 21:00 UTC EST)
     decision_minute_utc: 0            # Decision minute (0 - 59)
-    decision_timezone: "UTC"          # IANA timezone for daily tick timestamps ("UTC" or e.g. "America/New_York" for automatic EDT/EST handling)
+    decision_timezone: "America/New_York"  # IANA timezone for daily tick timestamps ("America/New_York" for automatic EDT/EST handling, or "UTC")
     signal_flush_every: 50            # Number of replayed ticks buffered before checkpointing SignalLog to Parquet
     retain_window_hours: 1000000.0    # Effectively infinite FeatureStore retention (> 100 years) so historical features are never pruned
     skip_empty_windows: true          # true: skip dates that have zero cached topics in the lookback window

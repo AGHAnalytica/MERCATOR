@@ -94,6 +94,7 @@ class PyBrokerStrategyConfig(BaseModel):
     universe_index: str = "sp500"
     use_adjusted_close: bool = True
     default_variant: str = "dcim_16h"
+    benchmark_symbol: str = "SPY"
 
 
 class HistoricalReplayConfig(BaseModel):
