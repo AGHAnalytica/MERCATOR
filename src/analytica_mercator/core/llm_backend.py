@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from analytica_mercator.config import config
 from analytica_mercator.core.base_analyzer import (
     BaseAnalyzer,
+    build_openai_client,
     supports_reasoning_effort,
 )
 
@@ -50,6 +51,7 @@ class LLMBackend(ABC):
         schema: type[SchemaT],
         *,
         stage: str,
+        system_prompt: str | None = None,
     ) -> dict[str, SchemaT]:
         """Execute structured-output chat completions for ``(custom_id, prompt)`` pairs.
 
@@ -57,6 +59,8 @@ class LLMBackend(ABC):
             items: Sequence of ``(custom_id, prompt)`` tuples with unique IDs.
             schema: Pydantic :class:`BaseModel` subclass enforcing JSON output.
             stage: Logical pipeline stage name (used for logging and batch manifests).
+            system_prompt: Optional static system prompt shared across all items to
+                enable prefix caching on OpenAI and local llama.cpp/Ollama backends.
 
         Returns:
             Mapping of ``custom_id`` to validated ``schema`` instance for every
@@ -104,6 +108,7 @@ class RealtimeLLMBackend(LLMBackend):
         schema: type[SchemaT],
         *,
         stage: str,
+        system_prompt: str | None = None,
     ) -> dict[str, SchemaT]:
         """Run structured-output completions concurrently via real-time OpenAI API."""
         if not items:
@@ -112,7 +117,12 @@ class RealtimeLLMBackend(LLMBackend):
         def _call_one(entry: tuple[str, str]) -> tuple[str, SchemaT | None]:
             custom_id, prompt = entry
             try:
-                parsed = self._analyzer._call_openai_api_with_retry(prompt, schema)
+                if system_prompt:
+                    parsed = self._analyzer._call_openai_api_with_retry(
+                        prompt, schema, system_prompt=system_prompt
+                    )
+                else:
+                    parsed = self._analyzer._call_openai_api_with_retry(prompt, schema)
                 return custom_id, cast(SchemaT, parsed)
             except Exception as exc:
                 logger.error(
@@ -175,11 +185,17 @@ def _build_chat_jsonl_line(
     model: str,
     response_format: dict[str, Any],
     reasoning_effort: str | None = None,
+    system_prompt: str | None = None,
 ) -> str:
     """Serialize one ``/v1/chat/completions`` Structured Outputs Batch API line."""
+    messages: list[dict[str, str]] = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": prompt})
+
     body: dict[str, Any] = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": messages,
         "response_format": response_format,
     }
     if reasoning_effort and supports_reasoning_effort(model):
@@ -318,13 +334,7 @@ class OpenAIBatchLLMBackend(LLMBackend):
             ValueError: If ``client`` is omitted and ``OPENAI_API_KEY`` is unset.
         """
         if client is None:
-            api_key = os.getenv("OPENAI_API_KEY")
-            if not api_key:
-                raise ValueError(
-                    "Critical Security Error: OPENAI_API_KEY is not set in the "
-                    "environment."
-                )
-            client = OpenAI(api_key=api_key)
+            client = build_openai_client()
 
         models_cfg = config.hyperparams.models
         batch_cfg = config.backtesting.openai_batch
@@ -509,6 +519,7 @@ class OpenAIBatchLLMBackend(LLMBackend):
         schema: type[SchemaT],
         *,
         stage: str,
+        system_prompt: str | None = None,
     ) -> dict[str, SchemaT]:
         """Execute structured chat completions through OpenAI Batch API."""
         if not items:
@@ -522,6 +533,7 @@ class OpenAIBatchLLMBackend(LLMBackend):
                 model=self.llm_model,
                 response_format=response_format,
                 reasoning_effort=self.reasoning_effort,
+                system_prompt=system_prompt,
             )
             for custom_id, prompt in items
         ]

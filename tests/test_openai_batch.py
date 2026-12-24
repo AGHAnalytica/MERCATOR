@@ -14,7 +14,7 @@ from scripts.run_backtest import parse_args
 
 from analytica_mercator.backtesting.batch_runner import BatchBacktestOrchestrator
 from analytica_mercator.config._backtesting import HistoricalReplayConfig
-from analytica_mercator.core.base_analyzer import BaseAnalyzer
+from analytica_mercator.core.base_analyzer import BaseAnalyzer, build_openai_client
 from analytica_mercator.core.llm_backend import (
     LLMBackend,
     OpenAIBatchLLMBackend,
@@ -31,7 +31,13 @@ from analytica_mercator.lower_path.macro_overlay import (
     _MacroMapping,
 )
 from analytica_mercator.preprocessing.feature_store import FeatureStore
-from analytica_mercator.preprocessing.topic import ExtractedTopic, ExtractedTopics
+from analytica_mercator.preprocessing.topic import (
+    ExtractedTopic,
+    ExtractedTopicImpact,
+    ExtractedTopics,
+    ExtractedTopicsWithImpacts,
+    ExtractedTopicWithImpacts,
+)
 from analytica_mercator.signal.signal_generator import SignalGenerator
 from analytica_mercator.signal.signal_log import SignalLog
 from analytica_mercator.upper_path.models import InstrumentMapping, TickerImpact
@@ -307,6 +313,8 @@ class _ScriptedBackend(LLMBackend):
 
     def __init__(self) -> None:
         self.stages_called: list[str] = []
+        self.system_prompts_seen: dict[str, str | None] = {}
+        self.user_prompts_seen: dict[str, list[str]] = {}
 
     def parse_structured_batch(
         self,
@@ -314,11 +322,30 @@ class _ScriptedBackend(LLMBackend):
         schema: type[SchemaT],
         *,
         stage: str,
+        system_prompt: str | None = None,
     ) -> dict[str, SchemaT]:
         self.stages_called.append(stage)
+        self.system_prompts_seen[stage] = system_prompt
+        self.user_prompts_seen[stage] = [prompt for _, prompt in items]
         out: dict[str, Any] = {}
         for cid, _ in items:
-            if schema is ExtractedTopics:
+            if schema is ExtractedTopicsWithImpacts:
+                if cid == "empty_doc":
+                    out[cid] = ExtractedTopicsWithImpacts(topics=[])
+                else:
+                    out[cid] = ExtractedTopicsWithImpacts(
+                        topics=[
+                            ExtractedTopicWithImpacts(
+                                name=f"Apple AI event {cid}",
+                                description="Apple expands AI server orders.",
+                                impacts=[
+                                    ExtractedTopicImpact(ticker="AAPL", sentiment=0.8),
+                                    ExtractedTopicImpact(ticker="FAKE", sentiment=1.0),
+                                ],
+                            )
+                        ]
+                    )
+            elif schema is ExtractedTopics:
                 out[cid] = ExtractedTopics(
                     topics=[
                         ExtractedTopic(
@@ -421,6 +448,7 @@ def test_four_wave_batch_orchestrator_end_to_end(tmp_path: Path) -> None:
         variants=variants,
         replay_config=HistoricalReplayConfig(
             llm_mode="batch",
+            single_pass_extraction=False,
             tick_frequency="1D",
             decision_hour_utc=16,
             decision_minute_utc=0,
@@ -568,10 +596,13 @@ def test_batch_orchestrator_truncates_oversized_article_content(
             schema: type[SchemaT],
             *,
             stage: str,
+            system_prompt: str | None = None,
         ) -> dict[str, SchemaT]:
-            if stage == "wave1_topics":
+            if stage in ("wave1_topics", "wave1_single_pass"):
                 seen_prompts.extend(prompt for _, prompt in items)
-            return super().parse_structured_batch(items, schema, stage=stage)
+            return super().parse_structured_batch(
+                items, schema, stage=stage, system_prompt=system_prompt
+            )
 
     backend = _CaptureBackend()
     store = FeatureStore(
@@ -606,3 +637,146 @@ def test_batch_orchestrator_truncates_oversized_article_content(
     orchestrator.ingest_historical_articles(articles_df=giant_df)
     assert len(seen_prompts) == 1
     assert len(seen_prompts[0]) < 5_000
+
+
+def test_single_pass_shortlists_active_wave4_and_empty_hash_ledger(
+    tmp_path: Path,
+) -> None:
+    """Verify single-pass 3-wave flow, candidate shortlisting, active-only Wave 4,
+    system/user prefix separation, and zero-topic doc_hash persistence.
+    """
+    backend = _ScriptedBackend()
+    store = FeatureStore(
+        path=str(tmp_path / "hist_features.parquet"), max_window_hours=1_000_000.0
+    )
+    signal_log = SignalLog(path=str(tmp_path / "hist_signals.parquet"))
+
+    # Large synthetic universe (>40 tickers) to exercise candidate shortlisting
+    big_avail = {f"T{i:03d}": f"Synthetic Corp {i}" for i in range(60)}
+    big_avail["AAPL"] = "Apple Inc."
+    big_avail["MSFT"] = "Microsoft Corporation"
+    big_avail["SPY"] = "SPDR S&P 500 ETF Trust"
+
+    upper = UpperPathAnalyzer.__new__(UpperPathAnalyzer)
+    upper.valid_tickers = set(big_avail.keys())
+    upper.available_instruments = big_avail
+    upper._mapping_failures = []
+
+    lower = LowerPathAnalyzer.__new__(LowerPathAnalyzer)
+    lower.instrument_path = None
+    lower.group = "sample"
+
+    macro = MacroOverlayAnalyzer.__new__(MacroOverlayAnalyzer)
+    macro.valid_tickers = set(big_avail.keys())
+    macro.available_instruments = big_avail
+
+    orchestrator = BatchBacktestOrchestrator(
+        backend=backend,
+        store=store,
+        signal_log=signal_log,
+        upper=upper,
+        lower=lower,
+        macro=macro,
+        signal=SignalGenerator(),
+        variants=[
+            {
+                "name": "baseline_16h",
+                "model": "baseline",
+                "window_hours": 16.0,
+                "params": {"half_life_hours": 12.0, "kappa_scale": 0.8},
+            }
+        ],
+        replay_config=HistoricalReplayConfig(
+            llm_mode="batch",
+            single_pass_extraction=True,
+            tick_frequency="B",
+            decision_hour_utc=16,
+            decision_minute_utc=0,
+            decision_timezone="America/New_York",
+        ),
+        source_weights={"Reuters": 0.95},
+    )
+
+    articles = pd.DataFrame(
+        [
+            {
+                "doc_hash": f"doc_{i}",
+                "source": "Reuters",
+                "date": datetime(2025, 1, 15, 10 + i, 0, tzinfo=UTC),
+                "title": f"Apple AI update {i}",
+                "content": f"Apple Inc. (NASDAQ: AAPL) expands server capacity {i}.",
+            }
+            for i in range(6)
+        ]
+        + [
+            {
+                "doc_hash": "empty_doc",
+                "source": "Reuters",
+                "date": datetime(2025, 1, 15, 12, 0, tzinfo=UTC),
+                "title": "Market Holiday Notice",
+                "content": "Exchanges observe a standard holiday schedule today.",
+            }
+        ]
+    )
+
+    res = orchestrator.run_full_pipeline(
+        articles_df=articles, start_date="2025-01-15", end_date="2025-01-15"
+    )
+    assert res["cached_topics"] == 6
+    # Single-pass skips wave2_impacts completely!
+    assert backend.stages_called == [
+        "wave1_single_pass",
+        "wave2_embeddings",
+        "wave3_global_trends",
+        "wave4_macro_overlay",
+    ]
+    # Static system prompt passed separately for prefix caching
+    assert backend.system_prompts_seen["wave1_single_pass"]
+    assert backend.system_prompts_seen["wave4_macro_overlay"]
+
+    # Candidate shortlist excluded unrelated T000..T059 tickers while keeping AAPL + SPY
+    w1_prompt = backend.user_prompts_seen["wave1_single_pass"][0]
+    assert "- AAPL: Apple Inc." in w1_prompt
+    assert "- T050:" not in w1_prompt
+
+    # Wave 4 MacroOverlay ONLY receives active instrument AAPL, not all 63 tickers!
+    w4_prompt = backend.user_prompts_seen["wave4_macro_overlay"][0]
+    assert "- AAPL — Apple Inc." in w4_prompt
+    assert "MSFT" not in w4_prompt
+    assert "T000" not in w4_prompt
+
+    # Zero-topic doc_hash was recorded in ledger -> re-run makes zero LLM calls
+    prev_len = len(backend.stages_called)
+    assert orchestrator.ingest_historical_articles(articles_df=articles) == 0
+    assert len(backend.stages_called) == prev_len
+
+
+def test_build_openai_client_supports_ollama_base_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Allow local OpenAI-compatible Ollama servers via ``OPENAI_BASE_URL`` without
+    requiring a paid OpenAI API key.
+    """
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://192.168.1.50:11434/v1")
+
+    client = build_openai_client()
+    assert str(client.base_url).rstrip("/") == "http://192.168.1.50:11434/v1"
+    assert client.api_key == "ollama"
+
+    # System/user split verified in Batch JSONL line helper
+    line = json.loads(
+        _build_chat_jsonl_line(
+            "id1",
+            "user text",
+            model="gpt-5-nano",
+            response_format={"type": "json_object"},
+            reasoning_effort="minimal",
+            system_prompt="static system rules",
+        )
+    )
+    assert line["body"]["messages"] == [
+        {"role": "system", "content": "static system rules"},
+        {"role": "user", "content": "user text"},
+    ]
+    assert line["body"]["reasoning_effort"] == "minimal"

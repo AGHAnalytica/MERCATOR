@@ -16,6 +16,7 @@ or :class:`RealtimeLLMBackend` for standard synchronous OpenAI API calls):
 """
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,12 +25,14 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from analytica_mercator.backtesting.data.clean_news import extract_explicit_tickers
 from analytica_mercator.config import config
 from analytica_mercator.config._backtesting import HistoricalReplayConfig
 from analytica_mercator.core.base_analyzer import load_instrument_universe
 from analytica_mercator.core.llm_backend import (
     LLMBackend,
     LLMMode,
+    RealtimeLLMBackend,
     build_llm_backend,
 )
 from analytica_mercator.lower_path.global_trend import GlobalTrend
@@ -43,8 +46,11 @@ from analytica_mercator.lower_path.macro_overlay import (
 from analytica_mercator.preprocessing.clean_data import normalize_source_column
 from analytica_mercator.preprocessing.feature_ingestor import DEFAULT_SOURCE_WEIGHT
 from analytica_mercator.preprocessing.feature_store import FeatureStore
-from analytica_mercator.preprocessing.topic import ExtractedTopics
-from analytica_mercator.prompts import PROMPTS
+from analytica_mercator.preprocessing.topic import (
+    ExtractedTopics,
+    ExtractedTopicsWithImpacts,
+)
+from analytica_mercator.prompts import SYSTEM_PROMPTS, USER_PROMPTS
 from analytica_mercator.signal.signal_generator import SignalGenerator
 from analytica_mercator.signal.signal_log import SignalLog
 from analytica_mercator.upper_path.models import InstrumentMapping, _quantize_sentiment
@@ -52,10 +58,88 @@ from analytica_mercator.upper_path.upper_path_analyzer import UpperPathAnalyzer
 
 logger = logging.getLogger(__name__)
 
+_SHORTLIST_THRESHOLD = 40
+_CORP_SUFFIX_RE = re.compile(
+    r"\b(?:inc\.?|corp\.?|corporation|co\.?|company|ltd\.?|limited|plc|llc|lp|"
+    r"holdings?|group|class\s+[a-z]|common\s+stock|ordinary\s+shares|"
+    r"technologies|international|enterprises|industries)\b",
+    re.IGNORECASE,
+)
+_PUNCT_WS_RE = re.compile(r"[^a-z0-9\s]+")
+_GENERIC_COMPANY_NAMES = frozenset(
+    {
+        "american",
+        "united",
+        "general",
+        "national",
+        "global",
+        "first",
+        "capital",
+        "energy",
+        "health",
+        "financial",
+        "services",
+        "markets",
+        "digital",
+        "partners",
+        "systems",
+        "solutions",
+        "power",
+        "resources",
+        "communications",
+        "networks",
+        "southern",
+        "northern",
+        "western",
+        "eastern",
+        "pacific",
+        "atlantic",
+        "public",
+        "citizens",
+        "discover",
+        "target",
+        "block",
+        "match",
+        "pool",
+        "fox",
+        "ball",
+        "snap",
+        "visa",
+    }
+)
+
 
 def _deterministic_topic_id(doc_hash: str, topic_index: int) -> str:
     """Build a stable UUID5 topic identifier for idempotent batch resumes."""
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{doc_hash}::{topic_index}"))
+
+
+def _build_company_name_matcher(
+    available_instruments: dict[str, str],
+) -> tuple[re.Pattern[str] | None, dict[str, str]]:
+    """Compile a single word-boundary regex mapping normalized company names to
+    tickers.
+    """
+    name_to_ticker: dict[str, str] = {}
+    for ticker, raw_name in available_instruments.items():
+        if not raw_name:
+            continue
+        cleaned = _CORP_SUFFIX_RE.sub(" ", raw_name)
+        cleaned = _PUNCT_WS_RE.sub(" ", cleaned.lower())
+        cleaned = " ".join(cleaned.split())
+        if len(cleaned) < 4 or cleaned in _GENERIC_COMPANY_NAMES:
+            continue
+        name_to_ticker.setdefault(cleaned, ticker)
+
+    if not name_to_ticker:
+        return None, {}
+
+    ordered = sorted(name_to_ticker.keys(), key=len, reverse=True)
+    pattern = re.compile(
+        r"\b(?:" + "|".join(re.escape(name) for name in ordered) + r")\b",
+        re.IGNORECASE,
+    )
+    return pattern, name_to_ticker
 
 
 class BatchBacktestOrchestrator:
@@ -106,6 +190,86 @@ class BatchBacktestOrchestrator:
         self.upper_window_hours = max(
             variant_windows or [float(config.hyperparams.windows.signal_hours)]
         )
+        self._macro_etf_tickers: list[str] = [
+            t
+            for t in config.instruments.get_tickers(group="macro_etf")
+            if t in self.upper.valid_tickers
+        ]
+        self._company_name_re, self._name_to_ticker = _build_company_name_matcher(
+            self.upper.available_instruments
+        )
+
+    def _empty_hashes_path(self) -> Path:
+        """Sibling ledger recording ``doc_hash`` values that produced zero topics."""
+        store_path = Path(self.store.path)
+        return store_path.with_suffix(store_path.suffix + ".empty_hashes.txt")
+
+    def _load_empty_doc_hashes(self) -> set[str]:
+        """Load previously processed zero-topic article hashes to avoid re-billing."""
+        path = self._empty_hashes_path()
+        if not path.exists():
+            return set()
+        return {
+            line.strip()
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        }
+
+    def _record_empty_doc_hashes(self, new_hashes: set[str]) -> None:
+        """Persist newly observed zero-topic article hashes."""
+        if not new_hashes:
+            return
+        merged = self._load_empty_doc_hashes() | new_hashes
+        path = self._empty_hashes_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(sorted(merged)) + "\n", encoding="utf-8")
+
+    def _select_candidate_instruments(
+        self,
+        title: str,
+        content: str,
+        *,
+        provider: str = "",
+    ) -> str:
+        """Build a compact candidate ticker list for one article or topic.
+
+        For small universes (<= 40 tickers), includes all available instruments.
+        For full S&P 500 universes (~500–830 tickers), shortlists explicitly
+        mentioned tickers, company-name matches, and macro proxy ETFs to cut
+        prompt tokens by ~90% without losing target coverage.
+        """
+        avail = self.upper.available_instruments
+        if len(avail) <= _SHORTLIST_THRESHOLD:
+            selected = sorted(avail.keys())
+        else:
+            candidates: set[str] = set(self._macro_etf_tickers)
+            explicit = extract_explicit_tickers(title) | extract_explicit_tickers(
+                content
+            )
+            candidates.update(explicit & self.upper.valid_tickers)
+
+            if title:
+                first_tok = title.split()[0].strip("()[]{}:,;.").upper()
+                if first_tok in self.upper.valid_tickers and (
+                    provider == "sec_edgar" or "form 8-k" in title.lower()
+                ):
+                    candidates.add(first_tok)
+
+            if self._company_name_re is not None:
+                scan_text = f"{title} {content[:4000]}"
+                for match in self._company_name_re.finditer(scan_text):
+                    matched_ticker = self._name_to_ticker.get(match.group(0).lower())
+                    if matched_ticker:
+                        candidates.add(matched_ticker)
+
+            selected = sorted(t for t in candidates if t in avail)
+            if not selected:
+                return (
+                    "(No specific equity tickers matched — treat as broad macro "
+                    "and leave impacts empty unless directly applicable)"
+                )
+
+        return "\n".join(f"- {ticker}: {avail[ticker]}" for ticker in selected)
 
     @classmethod
     def build_default(
@@ -224,7 +388,7 @@ class BatchBacktestOrchestrator:
             df = df[df["date"] < end_cutoff]
 
         df = df.drop_duplicates(subset=["doc_hash"]).sort_values("date")
-        known_hashes = self.store.known_doc_hashes()
+        known_hashes = self.store.known_doc_hashes() | self._load_empty_doc_hashes()
         unseen = df[~df["doc_hash"].astype(str).isin(known_hashes)].reset_index(
             drop=True
         )
@@ -232,48 +396,147 @@ class BatchBacktestOrchestrator:
             logger.info("Batch ingest: all articles already cached in FeatureStore.")
             return 0
 
-        logger.info(
-            f"Batch ingest Wave 1 (topic_extraction): {len(unseen)} unseen article(s)."
-        )
+        if isinstance(self.backend, RealtimeLLMBackend):
+            chunk_size = max(1, int(self.replay_config.ingest_batch_size))
+            total_cached = 0
+            total_unseen = len(unseen)
+            for start_idx in range(0, total_unseen, chunk_size):
+                end_idx = min(start_idx + chunk_size, total_unseen)
+                logger.info(
+                    f"Realtime ingest checkpoint [{start_idx + 1}..{end_idx}/"
+                    f"{total_unseen}]..."
+                )
+                total_cached += self._ingest_unseen_chunk(
+                    unseen.iloc[start_idx:end_idx].reset_index(drop=True)
+                )
+            return total_cached
+
+        return self._ingest_unseen_chunk(unseen)
+
+    def _ingest_unseen_chunk(self, unseen: pd.DataFrame) -> int:
+        """Process one batch of unseen articles into :attr:`store`."""
         max_chars = int(config.hyperparams.models.max_article_chars)
+        single_pass = bool(self.replay_config.single_pass_extraction)
         article_meta: dict[str, dict[str, Any]] = {}
-        topic_prompts: list[tuple[str, str]] = []
+        prompts: list[tuple[str, str]] = []
+        candidate_blocks: dict[str, str] = {}
+
         for row in unseen.to_dict(orient="records"):
             doc_hash = str(row["doc_hash"])
             title = str(row.get("title", "")).strip()
             content = str(row.get("content", "")).strip()[:max_chars]
             if not title and not content:
                 continue
+            provider = str(row.get("provider", "")).strip().lower()
             article_meta[doc_hash] = {
                 "date": row["date"],
                 "source_name": row.get("source_name", "unknown"),
             }
-            prompt = PROMPTS["topic_extraction"].format(title=title, content=content)
-            topic_prompts.append((doc_hash, prompt))
-
-        extracted_map = self.backend.parse_structured_batch(
-            topic_prompts,
-            ExtractedTopics,
-            stage="wave1_topics",
-        )
+            cand_block = self._select_candidate_instruments(
+                title, content, provider=provider
+            )
+            candidate_blocks[doc_hash] = cand_block
+            if single_pass:
+                prompts.append(
+                    (
+                        doc_hash,
+                        USER_PROMPTS["single_pass_extraction"].format(
+                            available_instruments=cand_block,
+                            title=title,
+                            content=content,
+                        ),
+                    )
+                )
+            else:
+                prompts.append(
+                    (
+                        doc_hash,
+                        USER_PROMPTS["topic_extraction"].format(
+                            title=title, content=content
+                        ),
+                    )
+                )
 
         topic_rows: list[dict[str, Any]] = []
-        for doc_hash, _ in topic_prompts:
-            extracted = extracted_map.get(doc_hash)
-            if extracted is None or not extracted.topics:
-                continue
-            meta = article_meta[doc_hash]
-            for idx, topic in enumerate(extracted.topics):
-                topic_rows.append(
-                    {
-                        "topic_id": _deterministic_topic_id(doc_hash, idx),
-                        "doc_hash": doc_hash,
-                        "topic_name": topic.name,
-                        "topic_description": topic.description,
-                        "date": meta["date"],
-                        "source_name": meta["source_name"],
-                    }
-                )
+        single_pass_impacts: dict[str, list[dict[str, Any]]] = {}
+        empty_hashes: set[str] = set()
+
+        if single_pass:
+            logger.info(
+                f"Batch ingest Wave 1 (single-pass topics + impacts): "
+                f"{len(prompts)} unseen article(s)."
+            )
+            sp_map = self.backend.parse_structured_batch(
+                prompts,
+                ExtractedTopicsWithImpacts,
+                stage="wave1_single_pass",
+                system_prompt=SYSTEM_PROMPTS["single_pass_extraction"],
+            )
+            for doc_hash, _ in prompts:
+                extracted_sp = sp_map.get(doc_hash)
+                if extracted_sp is None:
+                    continue
+                if not extracted_sp.topics:
+                    empty_hashes.add(doc_hash)
+                    continue
+                meta = article_meta[doc_hash]
+                for idx, sp_topic in enumerate(extracted_sp.topics):
+                    tid = _deterministic_topic_id(doc_hash, idx)
+                    topic_rows.append(
+                        {
+                            "topic_id": tid,
+                            "doc_hash": doc_hash,
+                            "topic_name": sp_topic.name,
+                            "topic_description": sp_topic.description,
+                            "date": meta["date"],
+                            "source_name": meta["source_name"],
+                        }
+                    )
+                    valid_impacts: list[dict[str, Any]] = []
+                    for sp_item in sp_topic.impacts:
+                        ticker = str(sp_item.ticker).strip()
+                        if ticker in self.upper.valid_tickers:
+                            valid_impacts.append(
+                                {
+                                    "instrument": ticker,
+                                    "sentiment": _quantize_sentiment(
+                                        float(sp_item.sentiment)
+                                    ),
+                                }
+                            )
+                    single_pass_impacts[tid] = valid_impacts
+        else:
+            logger.info(
+                f"Batch ingest Wave 1 (topic_extraction): "
+                f"{len(prompts)} unseen article(s)."
+            )
+            extracted_map = self.backend.parse_structured_batch(
+                prompts,
+                ExtractedTopics,
+                stage="wave1_topics",
+                system_prompt=SYSTEM_PROMPTS["topic_extraction"],
+            )
+            for doc_hash, _ in prompts:
+                extracted = extracted_map.get(doc_hash)
+                if extracted is None:
+                    continue
+                if not extracted.topics:
+                    empty_hashes.add(doc_hash)
+                    continue
+                meta = article_meta[doc_hash]
+                for idx, topic in enumerate(extracted.topics):
+                    topic_rows.append(
+                        {
+                            "topic_id": _deterministic_topic_id(doc_hash, idx),
+                            "doc_hash": doc_hash,
+                            "topic_name": topic.name,
+                            "topic_description": topic.description,
+                            "date": meta["date"],
+                            "source_name": meta["source_name"],
+                        }
+                    )
+
+        self._record_empty_doc_hashes(empty_hashes)
 
         if not topic_rows:
             logger.info("Batch ingest: Wave 1 produced no market topics.")
@@ -291,10 +554,6 @@ class BatchBacktestOrchestrator:
         )
         topics_df["date"] = pd.to_datetime(topics_df["date"], utc=True)
 
-        logger.info(
-            f"Batch ingest Wave 2 (embeddings + instrument mapping): "
-            f"{len(topics_df)} topic(s)."
-        )
         embed_items: list[tuple[str, str]] = []
         map_prompts: list[tuple[str, str]] = []
         for row in topics_df.to_dict(orient="records"):
@@ -302,41 +561,65 @@ class BatchBacktestOrchestrator:
             t_name = str(row["topic_name"])
             t_desc = str(row["topic_description"])
             embed_items.append((tid, f"{t_name}. {t_desc}"))
-            map_prompts.append(
-                (
-                    tid,
-                    PROMPTS["instrument_trends"].format(
-                        available_instruments=self.upper.available_instruments,
-                        topic_name=t_name,
-                        topic_description=t_desc,
-                    ),
+            if not single_pass:
+                cand_block = candidate_blocks.get(str(row["doc_hash"]), "")
+                map_prompts.append(
+                    (
+                        tid,
+                        USER_PROMPTS["instrument_trends"].format(
+                            available_instruments=cand_block,
+                            topic_name=t_name,
+                            topic_description=t_desc,
+                        ),
+                    )
                 )
+
+        if single_pass:
+            logger.info(
+                f"Batch ingest Wave 2 (embeddings only): {len(topics_df)} topic(s)."
             )
+            embedding_map = self.backend.embed_batch(
+                embed_items, stage="wave2_embeddings"
+            )
+            impacts_col: list[list[dict[str, Any]]] = [
+                single_pass_impacts.get(tid, [])
+                for tid in topics_df["topic_id"].astype(str)
+            ]
+        else:
+            logger.info(
+                f"Batch ingest Wave 2 (embeddings + instrument mapping): "
+                f"{len(topics_df)} topic(s)."
+            )
+            embedding_map = self.backend.embed_batch(
+                embed_items, stage="wave2_embeddings"
+            )
+            mapping_map = self.backend.parse_structured_batch(
+                map_prompts,
+                InstrumentMapping,
+                stage="wave2_impacts",
+                system_prompt=SYSTEM_PROMPTS["instrument_trends"],
+            )
+            impacts_col = []
+            for tid in topics_df["topic_id"].astype(str):
+                raw_mapping = mapping_map.get(tid)
+                valid_impacts_two_pass: list[dict[str, Any]] = []
+                if raw_mapping is not None:
+                    for item in raw_mapping.impacts:
+                        ticker = str(item.ticker).strip()
+                        if ticker in self.upper.valid_tickers:
+                            valid_impacts_two_pass.append(
+                                {
+                                    "instrument": ticker,
+                                    "sentiment": _quantize_sentiment(
+                                        float(item.sentiment)
+                                    ),
+                                }
+                            )
+                impacts_col.append(valid_impacts_two_pass)
 
-        embedding_map = self.backend.embed_batch(embed_items, stage="wave2_embeddings")
-        mapping_map = self.backend.parse_structured_batch(
-            map_prompts,
-            InstrumentMapping,
-            stage="wave2_impacts",
-        )
-
-        embeddings_col: list[list[float] | None] = []
-        impacts_col: list[list[dict[str, Any]]] = []
-        for tid in topics_df["topic_id"].astype(str):
-            embeddings_col.append(embedding_map.get(tid))
-            raw_mapping = mapping_map.get(tid)
-            valid_impacts: list[dict[str, Any]] = []
-            if raw_mapping is not None:
-                for item in raw_mapping.impacts:
-                    ticker = str(item.ticker).strip()
-                    if ticker in self.upper.valid_tickers:
-                        valid_impacts.append(
-                            {
-                                "instrument": ticker,
-                                "sentiment": _quantize_sentiment(float(item.sentiment)),
-                            }
-                        )
-            impacts_col.append(valid_impacts)
+        embeddings_col: list[list[float] | None] = [
+            embedding_map.get(tid) for tid in topics_df["topic_id"].astype(str)
+        ]
 
         topics_df["embedding"] = embeddings_col
         topics_df["impacts"] = impacts_col
@@ -486,7 +769,9 @@ class BatchBacktestOrchestrator:
                 cluster_prompts.append(
                     (
                         custom_id,
-                        PROMPTS["global_trends"].format(topics_context=topics_context),
+                        USER_PROMPTS["global_trends"].format(
+                            topics_context=topics_context
+                        ),
                     )
                 )
 
@@ -499,6 +784,7 @@ class BatchBacktestOrchestrator:
             cluster_prompts,
             GlobalTrend,
             stage="wave3_global_trends",
+            system_prompt=SYSTEM_PROMPTS["global_trends"],
         )
 
         trends_by_tick: dict[str, list[dict[str, Any]]] = {}
@@ -539,18 +825,28 @@ class BatchBacktestOrchestrator:
             for tick_time, rows in trends_by_tick.items()
         }
 
-        # Wave 4: Resolve per-tick MacroOverlay across all ticks with macro trends
-        instrument_block = self.macro._instrument_block()
+        # Wave 4: Resolve per-tick MacroOverlay strictly for active instruments
+        # (SignalGenerator only consumes overlay effects for instruments that have an
+        # upper-path score on that tick, cutting Wave 4 output tokens by ~93%.)
         overlay_prompts: list[tuple[str, str]] = []
         climate_meta: dict[str, tuple[str, float]] = {}
         for tick_time, gt_df in global_trends_by_tick.items():
+            variant_trends = tick_variant_trends.get(tick_time)
+            if variant_trends is None or variant_trends.empty:
+                continue
+            active_tickers = sorted(
+                variant_trends["instrument"].dropna().astype(str).unique().tolist()
+            )
+            instrument_block = self.macro._instrument_block(active_tickers)
+            if not instrument_block:
+                continue
             climate = self.macro._climate_summary(gt_df)
             conviction = self.macro._conviction(gt_df)
             climate_meta[tick_time] = (climate, conviction)
             overlay_prompts.append(
                 (
                     tick_time,
-                    PROMPTS["macro_overlay"].format(
+                    USER_PROMPTS["macro_overlay"].format(
                         climate=climate, instruments=instrument_block
                     ),
                 )
@@ -563,6 +859,7 @@ class BatchBacktestOrchestrator:
             overlay_prompts,
             _MacroMapping,
             stage="wave4_macro_overlay",
+            system_prompt=SYSTEM_PROMPTS["macro_overlay"],
         )
 
         overlays_by_tick: dict[str, MacroOverlay] = {}

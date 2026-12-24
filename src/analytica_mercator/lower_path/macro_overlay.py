@@ -4,6 +4,7 @@ tailwind/headwind effects.
 
 import logging
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -161,9 +162,19 @@ class MacroOverlayAnalyzer(BaseAnalyzer):
                 }
         return effects
 
-    def _instrument_block(self) -> str:
-        """Format available instruments as ``- TICKER — Full Name`` lines."""
-        return "\n".join(
-            f"- {ticker} — {name}"
-            for ticker, name in self.available_instruments.items()
-        )
+    def _instrument_block(self, tickers: Iterable[str] | None = None) -> str:
+        """Format available instruments (or an active subset) as ``- TICKER — Name``.
+
+        Args:
+            tickers: Optional subset of tickers to include. When ``None``, formats
+                the entire :attr:`available_instruments` mapping.
+        """
+        if tickers is None:
+            items = list(self.available_instruments.items())
+        else:
+            items = [
+                (ticker, self.available_instruments[ticker])
+                for ticker in tickers
+                if ticker in self.available_instruments
+            ]
+        return "\n".join(f"- {ticker} — {name}" for ticker, name in items)

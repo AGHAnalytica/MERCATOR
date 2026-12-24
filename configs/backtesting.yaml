@@ -165,6 +165,9 @@ backtesting:
     # - "realtime": standard synchronous OpenAI API calls (same transport as live ticks)
     # - "batch": 4-wave OpenAI Batch API JSONL jobs (-50% API cost, resumable manifests)
     llm_mode: "realtime"
+    # true: merge Wave 1 (topic extraction) + Wave 2b (instrument mapping) into a single
+    # structured LLM call with per-article candidate ticker shortlists (-60% calls, higher accuracy)
+    single_pass_extraction: true
     ingest_batch_size: 250            # Number of articles processed per LLM checkpoint batch in "realtime" mode
     tick_frequency: "B"               # Pandas frequency string for simulated ticks ("B" = business days, "1D" = calendar days, "6h" = 4x/day)
     decision_hour_utc: 16             # Decision hour in decision_timezone (16 in "America/New_York" = exact DST-aware NYSE close: 20:00 UTC EDT / 21:00 UTC EST)

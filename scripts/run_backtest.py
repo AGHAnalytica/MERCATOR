@@ -90,6 +90,22 @@ def parse_args() -> argparse.Namespace:
         help="Number of unseen articles per LLM checkpoint batch.",
     )
     parser.add_argument(
+        "--two-pass",
+        action="store_true",
+        help=(
+            "Disable single-pass extraction and run separate Wave 1 (topics) + "
+            "Wave 2b (instrument mapping) calls."
+        ),
+    )
+    parser.add_argument(
+        "--legacy-replayer",
+        action="store_true",
+        help=(
+            "Use legacy HistoricalReplayer tick-by-tick runner in realtime mode "
+            "instead of the optimized wave orchestrator."
+        ),
+    )
+    parser.add_argument(
         "--refresh-universe",
         action="store_true",
         help="Rebuild universe_instruments.csv from Xfinlink index rosters.",
@@ -126,31 +142,35 @@ def main() -> None:
         universe_csv_path = build_universe_instruments_csv()
 
     if not args.skip_ingest or not args.skip_replay:
-        if args.llm_mode == "batch":
+        if args.llm_mode == "batch" or not args.legacy_replayer:
+            single_pass = (
+                False
+                if args.two_pass
+                else bool(config.backtesting.replay.single_pass_extraction)
+            )
             logger.info(
-                "Using 4-wave OpenAI Batch API orchestrator "
-                f"(batch_dir={args.batch_dir})."
+                f"Using optimized wave orchestrator (llm_mode={args.llm_mode}, "
+                f"single_pass={single_pass}, batch_dir={args.batch_dir})."
             )
             batch_runner = BatchBacktestOrchestrator.build_default(
-                llm_mode="batch",
+                llm_mode=args.llm_mode,
                 instruments_path=universe_csv_path,
                 feature_store_path=args.feature_store_path,
                 signal_log_path=args.signal_log_path,
                 batch_dir=args.batch_dir,
             )
+            batch_runner.replay_config = batch_runner.replay_config.model_copy(
+                update={"single_pass_extraction": single_pass}
+            )
             if not args.skip_ingest:
-                logger.info(
-                    "====== [1/3] Batch-Ingesting Historical Article Features ======"
-                )
+                logger.info("====== [1/3] Ingesting Historical Article Features ======")
                 batch_runner.ingest_historical_articles(
                     articles_path=args.articles_path,
                     start_date=args.start_date,
                     end_date=args.end_date,
                 )
             if not args.skip_replay:
-                logger.info(
-                    "====== [2/3] Batch-Replaying Historical Evaluation Ticks ======"
-                )
+                logger.info("====== [2/3] Replaying Historical Evaluation Ticks ======")
                 batch_runner.replay_ticks(
                     start_date=args.start_date,
                     end_date=args.end_date,

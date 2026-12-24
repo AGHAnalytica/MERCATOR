@@ -46,6 +46,39 @@ def supports_reasoning_effort(model_name: str) -> bool:
     return bool(_REASONING_MODEL_RE.match(model_name.strip()))
 
 
+def build_openai_client(base_url: str | None = None) -> OpenAI:
+    """Construct an :class:`openai.OpenAI` client for OpenAI or an OpenAI-compatible
+    server (such as Ollama via ``OPENAI_BASE_URL`` or ``models.base_url``).
+
+    Args:
+        base_url: Optional API base URL override (e.g.
+            ``"http://192.168.1.50:11434/v1"``).
+
+    Returns:
+        Configured :class:`openai.OpenAI` client instance.
+
+    Raises:
+        ValueError: If targeting standard OpenAI without ``OPENAI_API_KEY`` set.
+    """
+    resolved_base_url = (
+        base_url
+        or config.hyperparams.models.base_url
+        or os.getenv("OPENAI_BASE_URL")
+        or None
+    )
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        if resolved_base_url:
+            api_key = "ollama"
+        else:
+            raise ValueError(
+                "Critical Security Error: OPENAI_API_KEY is not set in the environment."
+            )
+    if resolved_base_url:
+        return OpenAI(api_key=api_key, base_url=resolved_base_url)
+    return OpenAI(api_key=api_key)
+
+
 def _is_transient_rate_limit(exception: BaseException) -> bool:
     """Return True for transient TPM/RPM rate limits and False for permanent quota
     exhaustion.
@@ -138,6 +171,7 @@ class BaseAnalyzer:
         self,
         max_workers: int | None = None,
         request_delay: float | None = None,
+        base_url: str | None = None,
     ):
         """Initialize the OpenAI client and concurrency settings from config or
         overrides.
@@ -146,16 +180,12 @@ class BaseAnalyzer:
             max_workers: Maximum concurrent LLM threads (defaults to
                 ``config.hyperparams.models.max_workers``).
             request_delay: Pacing delay in seconds between thread submissions.
+            base_url: Optional OpenAI-compatible base URL (e.g. local Ollama).
 
         Raises:
-            ValueError: If ``OPENAI_API_KEY`` is not set in the environment.
+            ValueError: If targeting OpenAI and ``OPENAI_API_KEY`` is unset.
         """
-        api_key = os.getenv("OPENAI_API_KEY")
-        if not api_key:
-            raise ValueError(
-                "Critical Security Error: OPENAI_API_KEY is not set in the environment."
-            )
-        self.client = OpenAI(api_key=api_key)
+        self.client = build_openai_client(base_url=base_url)
         self.max_workers = (
             max_workers
             if max_workers is not None
@@ -188,13 +218,18 @@ class BaseAnalyzer:
         )
 
     def _call_openai_api_with_retry(
-        self, prompt: str, schema: type[BaseModel]
+        self,
+        prompt: str,
+        schema: type[BaseModel],
+        *,
+        system_prompt: str | None = None,
     ) -> BaseModel:
         """Call OpenAI structured outputs with exponential backoff on transient errors.
 
         Args:
             prompt: User prompt sent to the configured LLM.
             schema: Pydantic model class enforcing the response JSON schema.
+            system_prompt: Optional static system prompt enabling prefix caching.
 
         Returns:
             Parsed and validated instance of ``schema``.
@@ -204,9 +239,14 @@ class BaseAnalyzer:
         """
         models_cfg = config.hyperparams.models
         model_name = str(models_cfg.llm)
+        messages: list[dict[str, str]] = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+
         parse_kwargs: dict[str, Any] = {
             "model": model_name,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": messages,
             "response_format": schema,
         }
         effort = models_cfg.reasoning_effort

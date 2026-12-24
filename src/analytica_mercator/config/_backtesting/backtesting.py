@@ -114,6 +114,7 @@ class HistoricalReplayConfig(BaseModel):
     """
 
     llm_mode: Literal["realtime", "batch"] = "realtime"
+    single_pass_extraction: bool = True
     ingest_batch_size: int = 250
     tick_frequency: str = "B"
     decision_hour_utc: int = 21

@@ -15,8 +15,9 @@ class ModelsHyperparams(BaseModel):
     llm: str
     embedding: str
     embedding_batch_size: int = 100
-    max_article_chars: int = Field(default=12_000, ge=500)
-    reasoning_effort: ReasoningEffortLevel | None = "low"
+    base_url: str | None = None
+    max_article_chars: int = Field(default=8_000, ge=500)
+    reasoning_effort: ReasoningEffortLevel | None = "minimal"
     severity_model: str
     max_workers: int = 2
     request_delay: float = 0.2

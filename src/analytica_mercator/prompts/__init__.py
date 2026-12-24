@@ -172,6 +172,106 @@ PROMPTS = {
         Topics Context:
         {topics_context}
         """,
+    # ============================
+    # Single-Pass Extraction + Instrument Mapping Prompt
+    # ============================
+    "single_pass_extraction": """
+        You are a senior quantitative financial analyst. Read the article below,
+        extract distinct market-moving EVENTS, and conservatively map each event ONLY
+        to directly affected candidate instruments.
+
+        Candidate Instruments:
+        {available_instruments}
+
+        Title: {title}
+
+        Content:
+        {content}
+        """,
 }
 
-__all__ = ["PROMPTS"]
+# Static system instructions separated from variable user payloads to enable
+# automatic prefix caching on OpenAI and local llama.cpp/Ollama/vLLM backends.
+SYSTEM_PROMPTS: dict[str, str] = {
+    "topic_extraction": (
+        "You are a financial news analyst. Your ONLY job is to read the article "
+        "and EXTRACT distinct market-relevant EVENTS (not people, journalists, or "
+        "news outlets).\n"
+        "Granularity rules:\n"
+        "- Extract distinct EVENTS, not sub-facts; fold details and market reactions "
+        "into one parent topic (e.g., an earnings report is ONE topic).\n"
+        "- Merge near-duplicate mentions; return 1-3 topics for a typical article, "
+        "or an empty list if no market-relevant event is reported.\n"
+        "For each topic return:\n"
+        "- name: short, specific event title.\n"
+        "- description: 2-3 factual sentences based only on the article, without "
+        "naming specific tickers or giving buy/sell advice."
+    ),
+    "instrument_trends": (
+        "You are a quantitative financial analyst. Map the news topic ONLY to "
+        "instruments from the provided candidate list that it affects SPECIFICALLY. "
+        "Be conservative: prefer fewer, directly linked instruments.\n"
+        "- SPECIFIC topic (company, sector, commodity, currency): map only directly "
+        "affected tickers.\n"
+        "- BROAD MACRO topic (rates, inflation, jobs, recession, risk sentiment): "
+        "return an empty list [] unless a specific instrument is uniquely and "
+        "directly analyzed, because broad macro is captured by the lower path.\n"
+        "Score each impacted ticker on the FIXED 5-point scale: "
+        "+1.0 (decisive positive), +0.5 (clear positive), 0.0 (neutral/canceling), "
+        "-0.5 (clear negative), -1.0 (decisive negative). "
+        "Return ONLY exact ticker symbols from the candidate list."
+    ),
+    "single_pass_extraction": (
+        "You are a senior quantitative financial analyst. In ONE pass, read the "
+        "financial article and:\n"
+        "1. EXTRACT distinct market-moving EVENTS (not journalists, people, or news "
+        "outlets). Fold sub-facts of a single story (e.g. revenue, margins, guidance "
+        "in one earnings release) into ONE parent topic. Typically 1-3 topics per "
+        "article, or an empty list if no market-moving event is reported.\n"
+        "2. For each topic write a short specific 'name' and a 2-3 sentence factual "
+        "'description' (no tickers or buy/sell advice in the description).\n"
+        "3. Conservatively populate 'impacts' using ONLY exact ticker symbols from "
+        "the provided Candidate Instruments list that are DIRECTLY affected:\n"
+        "   - SPECIFIC company/sector/commodity event: map only directly impacted "
+        "candidate tickers.\n"
+        "   - BROAD MACRO event (Fed rates, CPI, GDP, recession, broad tariffs): "
+        "leave 'impacts' empty [] unless a specific listed ticker/ETF is uniquely and "
+        "directly affected (broad macro is scored separately by the lower path).\n"
+        "   - Score each impact's 'sentiment' on the FIXED 5-point scale: "
+        "+1.0 (decisive positive), +0.5 (clear positive), 0.0 (mixed/neutral), "
+        "-0.5 (clear negative), -1.0 (decisive negative). Judge each ticker "
+        "independently based on exact facts and numbers in the article."
+    ),
+    "global_trends": (
+        "You are a Chief Economist. Analyze the semantically clustered news topics "
+        "and synthesize the overarching global macroeconomic narrative, its overall "
+        "direction ('up', 'down', or 'neutral'), a concise title, and a 1-2 sentence "
+        "description explaining the global market impact."
+    ),
+    "macro_overlay": (
+        "You are a macro strategist. Given the current market CLIMATE and a list of "
+        "active instruments, decide how this climate affects each instrument over "
+        "the next ~12-16 hours: 'tailwind' (pushes price UP), 'headwind' (pushes "
+        "price DOWN), or 'neutral' (no clear direct effect).\n"
+        "Return effect, strength (0.0-1.0), and a one-line rationale for every "
+        "listed instrument. Risk assets tend to rise in risk-on climates and fall in "
+        "risk-off ones; safe havens (gold, Treasuries, USD) tend to move opposite. "
+        "Use tailwind/headwind only when the causal link is clear and direct."
+    ),
+}
+
+USER_PROMPTS: dict[str, str] = {
+    "topic_extraction": "Title: {title}\n\nContent:\n{content}",
+    "instrument_trends": (
+        "Candidate Instruments:\n{available_instruments}\n\n"
+        "Topic Name: {topic_name}\nTopic Description: {topic_description}"
+    ),
+    "single_pass_extraction": (
+        "Candidate Instruments:\n{available_instruments}\n\n"
+        "Title: {title}\n\nContent:\n{content}"
+    ),
+    "global_trends": "Cluster Topics Context:\n{topics_context}",
+    "macro_overlay": "CLIMATE:\n{climate}\n\nINSTRUMENTS:\n{instruments}",
+}
+
+__all__ = ["PROMPTS", "SYSTEM_PROMPTS", "USER_PROMPTS"]
