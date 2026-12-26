@@ -61,3 +61,46 @@ Benchmark odniesienia: **`SPY` = `+5,29%`, MaxDD `-18,71%`, Sharpe `+0,55`, PF `
 2. **Trailing stop (`stop_trailing_pct=6.0`) okazał się zdecydowanie lepszy od sztywnego stop-lossa**: w `3c` jednocześnie poprawił **wszystkie trzy warianty** — `abnvol_16h` osiągnął **`+11,43%` (Sharpe `+1,19`, PF `1,22`, MaxDD `-12,59%` vs `-18,71%` dla `SPY`)**, a `dcim_16h` pobił `SPY` (`+6,04%`, MaxDD `-15,68%`).
 3. **Egzekucja MOC (`15:45 NY → Day T Close`) uwalnia pełny potencjał `dcim_16h`**: w konfiguracji `4c` (`c>=0.60, h=5, Sec2`) `dcim_16h` zrobił **`+10,45%` netto (prawie 2× `SPY`!)**, Sharpe **`+1,19`**, PF **`1,21`**, MaxDD **`-16,69%`**, przy zaledwie `215` transakcjach.
 4. **Rygor metodologiczny (ważne!)**: te 13 konfiguracji było badanych *in-sample* na `2025 H1`. Aby uniknąć przeuczenia (*overfittingu*), należy **zamrozić maksymalnie 2 kandydatów** (`3c`: `T+1 Open + c.50 + h5 + equal + Sec2 + TrailStop 6%` oraz `4c`: `MOC + c.60 + h5 + equal + Sec2`) i przetestować je **w ciemno (*out-of-sample*)** na `2025 H2` albo na pełnych latach `2020–2024` po dodaniu danych IBKR + GDELT (oraz po wdrożeniu `hysteresis_band` z Issue #43).
+
+---
+
+## 4. Tura 2 — Testy stabilności (*plateau*), ablacja `MacroOverlay`, `MOC + TrailStop` i filtr *anti-chase*
+
+Benchmark odniesienia: **`SPY` = `+5,29%`, MaxDD `-18,71%`, Sharpe `+0,55`, PF `1,10`**.
+
+### A. Stabilność (*plateau*) wokół `3c` (`T+1 Open`, `c.50`, `equal`, `Sec2`)
+
+| Konfiguracja | `abnvol_16h` | `dcim_12h_fast` | `dcim_16h` |
+| :--- | :--- | :--- | :--- |
+| **`R1` (`h5, TS 5%, max10`)** | **+12,74%** (312 tr, DD **-11,19%**, Sh **+1,39**, PF **1,25**) | +5,05% (285 tr, DD **-12,66%**, Sh +0,37, PF 1,05) | **+7,66%** (287 tr, DD **-13,48%**, Sh **+0,74**, PF **1,12**) |
+| **`3c` (`h5, TS 6%, max10`)** | **+11,43%** (306 tr, DD **-12,59%**, Sh **+1,19**, PF **1,22**) | +3,28% (278 tr, DD **-14,70%**, Sh +0,13, PF 1,01) | **+6,04%** (278 tr, DD **-15,68%**, Sh +0,50, PF 1,07) |
+| `R3` (`h3, TS 6%, max10`) | **+11,65%** (385 tr, DD **-12,60%**, Sh **+1,10**, PF **1,19**) | -0,69% (350 tr, DD -18,29%, Sh -0,48, PF 0,91) | +2,22% (351 tr, DD -16,13%, Sh -0,10, PF 0,97) |
+| `R4` (`h5, TS 6%, max15`) | **+7,29%** (334 tr, DD **-9,97%**, Sh **+0,98**, PF **1,16**) | +2,16% (319 tr, DD **-12,19%**, Sh +0,06, PF 1,00) | +2,66% (318 tr, DD **-12,99%**, Sh +0,15, PF 1,02) |
+| `R2` (`h5, TS 8%, max10`) | +4,40% (300 tr, DD -17,15%, Sh +0,29, PF 1,04) | -3,14% (270 tr, DD -18,43%, Sh -0,70, PF 0,88) | +0,81% (271 tr, DD -18,56%, Sh -0,16, PF 0,96) |
+
+### B. Ablacja `MacroOverlay` (16:00 NY, `T+1 Open`, identyczne cechy `FeatureStore`)
+
+| Konfiguracja | `abnvol_16h` | `dcim_12h_fast` | `dcim_16h` |
+| :--- | :--- | :--- | :--- |
+| `B1`: `3c` **Z `MacroOverlay`** | **+11,43%** (DD -12,59%, Sh +1,19, PF 1,22) | +3,28% (DD -14,70%, Sh +0,13, PF 1,01) | +6,04% (DD -15,68%, Sh +0,50, PF 1,07) |
+| **`B2`**: `3c` **BEZ `MacroOverlay`** | +8,79% (DD -14,41%, Sh +0,82, PF 1,14) | **+5,65%** (DD -15,25%, Sh +0,48, PF 1,07) | **+10,27%** (DD **-14,07%**, Sh **+1,07**, PF **1,18**) |
+| `B3`: `2b` **Z `MacroOverlay`** | **+11,94%** (DD -11,62%, Sh +1,07, PF 1,18) | -1,66% (DD -16,82%, Sh -0,53, PF 0,90) | +3,26% (DD -15,56%, Sh +0,07, PF 1,00) |
+| **`B4`**: `2b` **BEZ `MacroOverlay`** | **+11,90%** (DD -11,50%, Sh +1,03, PF 1,18) | **+4,74%** (DD -14,50%, Sh +0,27, PF 1,03) | **+10,33%** (DD **-14,84%**, Sh **+0,99**, PF **1,17**) |
+
+### C. Egzekucja `MOC 15:45 NY` + `Trailing Stop 6%` (`SecCap=2`)
+
+| Konfiguracja | `abnvol_16h` | `dcim_12h_fast` | `dcim_16h` |
+| :--- | :--- | :--- | :--- |
+| `C1` (`MOC c.60, h5, Sec2`) | +3,14% (285 tr, DD -17,83%, Sh +0,14, PF 1,01) | **+7,81%** (220 tr, DD -16,32%, Sh +0,82, PF 1,14) | **+10,45%** (215 tr, DD -16,69%, Sh +1,19, PF 1,21) |
+| **`C2` (`MOC c.60, h5, Sec2, TS 6%`)** | +3,30% (290 tr, DD -15,33%, Sh +0,14, PF 1,01) | **+9,37%** (226 tr, DD **-12,85%**, Sh **+1,10**, PF **1,20**) | **+11,99%** (223 tr, DD **-13,12%**, Sh **+1,48**, PF **1,29**) |
+| `C3` (`MOC c.50, h5, Sec2, TS 6%`) | +5,07% (302 tr, DD -15,68%, Sh +0,33, PF 1,04) | **+7,07%** (290 tr, DD -17,15%, Sh +0,61, PF 1,10) | **+7,97%** (287 tr, DD -16,38%, Sh +0,72, PF 1,12) |
+| `C4` (`MOC c.50, h3, Sec2, TS 6%`) | +3,11% (376 tr, DD -15,93%, Sh +0,00, PF 0,99) | **+8,31%** (343 tr, DD -17,00%, Sh +0,71, PF 1,12) | **+6,44%** (353 tr, DD -17,90%, Sh +0,44, PF 1,07) |
+
+### D. Filtr *anti-chase* (odrzucenie `UP` po wzroście dnia `T` > `+5%` / `+3%`)
+
+- **Odrzucony empirycznie**: pogorszył wyniki wszystkich wariantów (`abnvol_16h`: `+11,43% → +7,41%`, `dcim_16h`: `+6,04% → -2,21%`) — odcina najsilniejsze zaskoczenia wynikowe (PEAD), które kontynuują trend przez kolejne 3–5 dni.
+
+### Podsumowanie Tury 2 — dwa zamrożone kandydaty na walidację Out-of-Sample (`2025 H2` / `2020–2024`)
+1. **Kandydat `T+1 Open` (`R1` / `3c`)**: `min_confidence=0.50`, `holding_period_bars=5`, `position_sizing="equal"`, `max_positions_per_sector=2`, `stop_trailing_pct=5.0..6.0` → **`abnvol_16h`: `+12,74%`, Sharpe `+1,39`, PF `1,25`, MaxDD `-11,19%`** (oraz **`dcim_16h` bez `MacroOverlay`: `+10,27%`, Sharpe `+1,07`, PF `1,18`**).
+2. **Kandydat `MOC 15:45 NY` (`C2`)**: `min_confidence=0.60`, `holding_period_bars=5`, `position_sizing="equal"`, `max_positions_per_sector=2`, `stop_trailing_pct=6.0`, `execution_mode="moc"` → **`dcim_16h`: `+11,99%`, Sharpe `+1,48`, PF `1,29`, MaxDD `-13,12%`** (i `dcim_12h_fast`: `+9,37%`, Sharpe `+1,10`, PF `1,20`).
+3. **Kluczowa lekcja architektoniczna o `MacroOverlay`**: w obecnej formie `macro_align_bonus=0.25` / `macro_conflict_penalty=0.5` pomaga bardzo selektywnemu `abnvol_16h`, ale wyraźnie szkodzi `dcim_*` (`-4,2` do `-7,1 pp`!), bo podbija słabe zatłoczone sygnały ponad próg `0.50` i tłumi silne sygnały `UP + CONFLICT`. Przed wdrożeniem pełnego backtestu warto przetestować rekalibrację `macro_align_bonus: 0.0` lub użycie `LowerPath` jako filtra ekspozycji całego portfela zamiast mnożnika per spółka.
