@@ -7,9 +7,11 @@ and daily NLP signals into the tabular schema expected by :mod:`pybroker`.
 import logging
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from analytica_mercator.config import config
 from analytica_mercator.signal.signal_log import SignalLog
@@ -230,6 +232,40 @@ class BacktestDataLoader:
         )
         return df
 
+    def load_ticker_sectors(self, tickers: Sequence[str]) -> dict[str, str]:
+        """Load GICS sector labels from local Xfinlink price Parquet files.
+
+        Reads only the ``gics_sector`` column via PyArrow so resolving sectors
+        across hundreds of tickers takes milliseconds.
+
+        Args:
+            tickers: Sequence of ticker symbols to resolve.
+
+        Returns:
+            Mapping of uppercase ticker to normalized sector label for tickers
+            that have non-empty ``gics_sector`` metadata.
+        """
+        sectors: dict[str, str] = {}
+        unique_tickers = sorted({t.strip().upper() for t in tickers if t and t.strip()})
+        for sym in unique_tickers:
+            xfl_path = self.xfinlink_dir / f"prices_{sym}_daily.parquet"
+            if not xfl_path.exists() or xfl_path.stat().st_size == 0:
+                continue
+            try:
+                schema = pq.read_schema(xfl_path)
+                if "gics_sector" not in schema.names:
+                    continue
+                col = pq.read_table(xfl_path, columns=["gics_sector"]).column(0)
+                for value in col.to_pylist():
+                    if value is not None:
+                        cleaned = str(value).strip()
+                        if cleaned:
+                            sectors[sym] = cleaned
+                            break
+            except Exception as exc:
+                logger.debug(f"Could not read gics_sector for {sym}: {exc}")
+        return sectors
+
     def load_price_panel(
         self,
         tickers: Sequence[str],
@@ -388,6 +424,7 @@ class BacktestDataLoader:
         start_date: str | None = None,
         end_date: str | None = None,
         enforce_point_in_time: bool | None = None,
+        execution_mode: Literal["next_open", "moc"] = "next_open",
     ) -> pd.DataFrame:
         """Assemble the unified daily OHLCV + signal DataFrame for PyBroker.
 
@@ -401,6 +438,11 @@ class BacktestDataLoader:
             end_date: Backtest end date (``YYYY-MM-DD``).
             enforce_point_in_time: Whether to populate ``in_index`` from constituent
                 history.
+            execution_mode: ``"next_open"`` aligns signals to bar ``T`` for
+                ``T+1`` open execution; ``"moc"`` shifts signals onto the
+                preceding trading bar ``T-1`` so ``buy_delay=1`` with
+                ``PriceType.CLOSE`` fills on exact Day ``T`` Close (use only with
+                pre-close decision timestamps such as ``15:45 NY``).
 
         Returns:
             DataFrame conforming to :data:`PYBROKER_PANEL_COLUMNS`.
@@ -432,6 +474,16 @@ class BacktestDataLoader:
         )
         if price_panel.empty:
             return pd.DataFrame(columns=PYBROKER_PANEL_COLUMNS)
+
+        if execution_mode == "moc" and not daily_signals.empty:
+            trading_dates = sorted(price_panel["date"].unique().tolist())
+            prev_date_map = {
+                trading_dates[idx]: trading_dates[idx - 1]
+                for idx in range(1, len(trading_dates))
+            }
+            daily_signals = daily_signals.copy()
+            daily_signals["date"] = daily_signals["date"].map(prev_date_map)
+            daily_signals = daily_signals.dropna(subset=["date"]).reset_index(drop=True)
 
         merged = price_panel.merge(
             daily_signals,

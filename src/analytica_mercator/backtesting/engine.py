@@ -9,7 +9,14 @@ from typing import Any
 
 import pandas as pd
 import pybroker as pb
-from pybroker import ExecContext, FeeMode, PositionMode, Strategy, StrategyConfig
+from pybroker import (
+    ExecContext,
+    FeeMode,
+    PositionMode,
+    PriceType,
+    Strategy,
+    StrategyConfig,
+)
 
 from analytica_mercator.backtesting.data_loader import (
     CUSTOM_PYBROKER_COLUMNS,
@@ -79,6 +86,7 @@ class PyBrokerBacktester:
         self.strategy_config = strategy_config or config.backtesting.strategy
         self.start_date = start_date or config.backtesting.timeframe.start_date
         self.end_date = end_date or config.backtesting.timeframe.end_date
+        self._ticker_sectors: dict[str, str] = {}
         pb.register_columns(list(CUSTOM_PYBROKER_COLUMNS))
 
     @classmethod
@@ -146,11 +154,21 @@ class PyBrokerBacktester:
         hold_bars = int(cfg.holding_period_bars)
         enforce_pit = bool(cfg.enforce_point_in_time_universe)
         allow_short = bool(cfg.allow_short)
+        max_per_sector = int(cfg.max_positions_per_sector)
+        stop_loss_pct = (
+            float(cfg.stop_loss_pct) if cfg.stop_loss_pct is not None else None
+        )
+        stop_trailing_pct = (
+            float(cfg.stop_trailing_pct) if cfg.stop_trailing_pct is not None else None
+        )
+        use_moc = cfg.execution_mode == "moc"
 
-        long_candidates: list[tuple[float, ExecContext]] = []
-        short_candidates: list[tuple[float, ExecContext]] = []
+        long_candidates: list[tuple[float, str, ExecContext]] = []
+        short_candidates: list[tuple[float, str, ExecContext]] = []
+        long_sector_counts: dict[str, int] = {}
+        short_sector_counts: dict[str, int] = {}
 
-        for ctx in ctxs.values():
+        for sym, ctx in ctxs.items():
             sig_dir = int(ctx.signal_dir[-1])
             conf = float(ctx.confidence[-1])
             in_idx = int(ctx.in_index[-1]) == 1
@@ -160,11 +178,24 @@ class PyBrokerBacktester:
 
             if has_long and (sig_dir < 0 or (enforce_pit and not in_idx)):
                 ctx.sell_all_shares()  # type: ignore[no-untyped-call]
+                if use_moc:
+                    ctx.sell_fill_price = PriceType.CLOSE
                 continue
 
             if has_short and (sig_dir > 0 or (enforce_pit and not in_idx)):
                 ctx.cover_all_shares()  # type: ignore[no-untyped-call]
+                if use_moc:
+                    ctx.buy_fill_price = PriceType.CLOSE
                 continue
+
+            if has_long and max_per_sector > 0:
+                sector = self._ticker_sectors.get(sym)
+                if sector:
+                    long_sector_counts[sector] = long_sector_counts.get(sector, 0) + 1
+            if has_short and max_per_sector > 0:
+                sector = self._ticker_sectors.get(sym)
+                if sector:
+                    short_sector_counts[sector] = short_sector_counts.get(sector, 0) + 1
 
             if enforce_pit and not in_idx:
                 continue
@@ -173,32 +204,58 @@ class PyBrokerBacktester:
                 continue
 
             if sig_dir > 0 and not has_long:
-                long_candidates.append((conf, ctx))
+                long_candidates.append((conf, sym, ctx))
             elif sig_dir < 0 and allow_short and not has_short:
-                short_candidates.append((conf, ctx))
+                short_candidates.append((conf, sym, ctx))
             # TODO(issue-43): Rebalance open positions when
             # abs(target_weight - current_weight) > cfg.hysteresis_band.
 
         long_candidates.sort(key=lambda item: item[0], reverse=True)
-        for conf, ctx in long_candidates:
+        for conf, sym, ctx in long_candidates:
+            sector = self._ticker_sectors.get(sym) if max_per_sector > 0 else None
+            if sector and long_sector_counts.get(sector, 0) >= max_per_sector:
+                continue
             target_weight = self._compute_target_weight(conf, is_short=False)
             shares = ctx.calc_target_shares(target_weight)
             if shares > 0:
                 ctx.buy_shares = shares
                 ctx.long_score = conf
+                if use_moc:
+                    ctx.buy_fill_price = PriceType.CLOSE
+                    ctx.sell_fill_price = PriceType.CLOSE
                 if hold_bars > 0:
                     ctx.hold_bars = hold_bars
+                if stop_loss_pct is not None:
+                    ctx.stop_loss_pct = stop_loss_pct
+                if stop_trailing_pct is not None:
+                    ctx.stop_trailing_pct = stop_trailing_pct
+                if sector:
+                    long_sector_counts[sector] = long_sector_counts.get(sector, 0) + 1
 
         if allow_short:
             short_candidates.sort(key=lambda item: item[0], reverse=True)
-            for conf, ctx in short_candidates:
+            for conf, sym, ctx in short_candidates:
+                sector = self._ticker_sectors.get(sym) if max_per_sector > 0 else None
+                if sector and short_sector_counts.get(sector, 0) >= max_per_sector:
+                    continue
                 target_weight = self._compute_target_weight(conf, is_short=True)
                 shares = ctx.calc_target_shares(target_weight)
                 if shares > 0:
                     ctx.sell_shares = shares
                     ctx.short_score = conf
+                    if use_moc:
+                        ctx.sell_fill_price = PriceType.CLOSE
+                        ctx.buy_fill_price = PriceType.CLOSE
                     if hold_bars > 0:
                         ctx.hold_bars = hold_bars
+                    if stop_loss_pct is not None:
+                        ctx.stop_loss_pct = stop_loss_pct
+                    if stop_trailing_pct is not None:
+                        ctx.stop_trailing_pct = stop_trailing_pct
+                    if sector:
+                        short_sector_counts[sector] = (
+                            short_sector_counts.get(sector, 0) + 1
+                        )
 
     @staticmethod
     def _extract_numeric_metrics(metrics_df: pd.DataFrame) -> dict[str, float]:
@@ -248,6 +305,10 @@ class PyBrokerBacktester:
             )
 
         symbols = sorted(panel_df["symbol"].unique().tolist())
+        if int(self.strategy_config.max_positions_per_sector) > 0:
+            self._ticker_sectors = self.data_loader.load_ticker_sectors(symbols)
+        else:
+            self._ticker_sectors = {}
         min_panel_date = pd.to_datetime(panel_df["date"].min()).strftime("%Y-%m-%d")
         max_panel_date = pd.to_datetime(panel_df["date"].max()).strftime("%Y-%m-%d")
         start_dt = start_date or min_panel_date or self.start_date
@@ -341,6 +402,7 @@ class PyBrokerBacktester:
             start_date=start_dt,
             end_date=end_dt,
             enforce_point_in_time=self.strategy_config.enforce_point_in_time_universe,
+            execution_mode=self.strategy_config.execution_mode,
         )
         return self.run_panel(
             panel_df,

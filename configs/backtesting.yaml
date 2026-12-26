@@ -136,6 +136,16 @@ backtesting:
     # - "equal": allocates equal slot weight (1 / max_positions) to every qualifying signal
     position_sizing: "confidence"
     max_position_weight: 0.15         # Hard cap on single-instrument portfolio weight in (0.0, 1.0] (e.g. 0.15 = 15%)
+    # Sector concentration guard using Xfinlink GICS sector metadata (0 disables cap; e.g. 2 = max 2 concurrent positions per sector)
+    max_positions_per_sector: 0
+    # Optional per-entry percentage stop-loss (e.g. 5.0 = 5% stop-loss; null disables)
+    stop_loss_pct: null
+    # Optional per-entry trailing stop-loss percentage (e.g. 5.0 = 5% trailing stop; null disables)
+    stop_trailing_pct: null
+    # Order fill timing mode:
+    # - "next_open": conservative T+1 Open execution (buy_delay >= 1)
+    # - "moc": Market-on-Close execution on Day T Close (intended strictly for pre-close <=15:45 NY decision ticks)
+    execution_mode: "next_open"
     # TODO(issue-43): Reserved for hysteresis rebalancing in PyBrokerBacktester._execute_bar().
     hysteresis_band: 0.02             # Minimum weight drift in [0.0, 1.0] required to rebalance (0.0 => always rebalance)
     bars_per_year: 252                # Trading days per year used by PyBroker to annualize Sharpe/Sortino (252 for equities)

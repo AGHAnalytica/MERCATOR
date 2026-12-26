@@ -86,6 +86,10 @@ class PyBrokerStrategyConfig(BaseModel):
     min_confidence: float = 0.15
     position_sizing: str = "confidence"
     max_position_weight: float = 0.15
+    max_positions_per_sector: int = Field(default=0, ge=0)
+    stop_loss_pct: float | None = Field(default=None, gt=0.0, le=100.0)
+    stop_trailing_pct: float | None = Field(default=None, gt=0.0, le=100.0)
+    execution_mode: Literal["next_open", "moc"] = "next_open"
     # TODO(issue-43): Wire hysteresis_band rebalancing into PyBrokerBacktester.
     hysteresis_band: float = Field(default=0.02, ge=0.0, le=1.0)
     bars_per_year: int = 252

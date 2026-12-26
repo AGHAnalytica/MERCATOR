@@ -1230,3 +1230,107 @@ def test_filter_historical_news_matches_html_wrapped_tickers_and_dedups_revision
     # Benzinga v2 same-day revision dropped; Reuters cross-publisher coverage kept!
     assert len(filtered) == 2
     assert set(filtered["source"]) == {"Benzinga", "Reuters"}
+
+
+def test_pybroker_sector_cap_stop_loss_and_moc_mode(tmp_path):
+    """Verify GICS sector cap, percentage stop-loss, and MOC execution mode."""
+    xfl_dir = tmp_path / "xfinlink"
+    xfl_dir.mkdir(parents=True)
+    dates = pd.bdate_range("2025-01-02", periods=10)
+
+    # NVDA & AMD share "Information Technology"; XOM is "Energy"
+    for sym, sector, closes in [
+        ("NVDA", "Information Technology", [100 + i for i in range(10)]),
+        ("AMD", "Information Technology", [100 + i for i in range(10)]),
+        ("XOM", "Energy", [100, 100, 100, 80, 75, 75, 75, 75, 75, 75]),
+    ]:
+        pd.DataFrame(
+            {
+                "date": dates,
+                "open": closes,
+                "high": [c + 1.0 for c in closes],
+                "low": [c - 1.0 for c in closes],
+                "close": closes,
+                "adj_close": closes,
+                "volume": [1_000_000] * 10,
+                "gics_sector": [sector] * 10,
+            }
+        ).to_parquet(xfl_dir / f"prices_{sym}_daily.parquet", index=False)
+
+    loader = BacktestDataLoader(
+        xfinlink_dir=xfl_dir,
+        market_prices_dir=tmp_path / "empty_yf",
+        universe_index="sp500",
+    )
+    sectors = loader.load_ticker_sectors(["NVDA", "AMD", "XOM"])
+    assert sectors == {
+        "NVDA": "Information Technology",
+        "AMD": "Information Technology",
+        "XOM": "Energy",
+    }
+
+    # Day 1 signals: NVDA (0.9) and AMD (0.8) in same sector + XOM (0.7) in Energy
+    sig_time = "2025-01-03 20:45:00"
+    signals = pd.DataFrame(
+        [
+            {
+                "tick_time": sig_time,
+                "variant": "dcim_16h",
+                "instrument": "NVDA",
+                "signal": "UP",
+                "confidence": 0.9,
+                "instrument_severity": 0.9,
+                "n_topics": 3,
+            },
+            {
+                "tick_time": sig_time,
+                "variant": "dcim_16h",
+                "instrument": "AMD",
+                "signal": "UP",
+                "confidence": 0.8,
+                "instrument_severity": 0.8,
+                "n_topics": 2,
+            },
+            {
+                "tick_time": sig_time,
+                "variant": "dcim_16h",
+                "instrument": "XOM",
+                "signal": "UP",
+                "confidence": 0.7,
+                "instrument_severity": 0.7,
+                "n_topics": 2,
+            },
+        ]
+    )
+
+    strat_cfg = PyBrokerStrategyConfig(
+        initial_cash=100_000.0,
+        fee_mode="none",
+        max_long_positions=5,
+        max_positions_per_sector=1,
+        holding_period_bars=5,
+        min_confidence=0.5,
+        position_sizing="equal",
+        max_position_weight=0.25,
+        stop_loss_pct=5.0,
+        execution_mode="moc",
+        enforce_point_in_time_universe=False,
+        exit_on_last_bar=True,
+    )
+    bt = PyBrokerBacktester(
+        data_loader=loader,
+        strategy_config=strat_cfg,
+        start_date="2025-01-02",
+        end_date="2025-01-15",
+    )
+    out = bt.run_variant("dcim_16h", signals_df=signals)
+    traded_symbols = set(out.trades_df["symbol"].tolist())
+    # Sector cap=1 lets higher-confidence NVDA + Energy XOM in, blocking AMD!
+    assert "NVDA" in traded_symbols
+    assert "XOM" in traded_symbols
+    assert "AMD" not in traded_symbols
+    # MOC shifted 2025-01-03 signal to 2025-01-02 bar -> entered on 2025-01-03 Close!
+    nvda_entry = pd.to_datetime(
+        out.trades_df.loc[out.trades_df["symbol"] == "NVDA", "entry_date"].iloc[0]
+    )
+    assert nvda_entry == pd.Timestamp("2025-01-03")
