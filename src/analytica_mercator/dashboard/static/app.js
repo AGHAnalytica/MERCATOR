@@ -1316,7 +1316,7 @@
               <span class="dd-opt-label">${esc(c.representative_topic)}</span>
             </span>
             <span class="dd-opt-meta">
-              <span>${c.size}</span>
+              <span>${c.n_topics}</span>
               ${selected ? "<span>&#10003;</span>" : ""}
             </span>
           </button>`;
