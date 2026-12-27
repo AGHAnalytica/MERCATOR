@@ -4,6 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MERCATOR</title>
+  <link id="favicon" rel="icon" type="image/png" href="/assets/agh_analytica_mercator_logo.png" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("mercator_theme");
+        if (t === "inverted") {
+          document.documentElement.dataset.theme = "inverted";
+          var fav = document.getElementById("favicon");
+          if (fav) fav.href = "/static/logo-light.png";
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="/static/styles.css" />
   <script src="/static/plotly.min.js"></script>
 </head>
@@ -12,6 +25,7 @@
     <div class="brand">
       <div class="brand-logo-wrap">
         <img
+          id="brand-logo"
           src="/assets/agh_analytica_mercator_logo.png"
           alt="MERCATOR"
           class="brand-logo"
@@ -26,7 +40,7 @@
         Pipeline
       </button>
       <button class="tab-btn" data-tab="clusters" role="tab" aria-selected="false">
-        Cluster Map
+        Clusters
       </button>
       <button class="tab-btn" data-tab="backtest" role="tab" aria-selected="false">
         Backtest
@@ -76,7 +90,7 @@
             <span class="wiz-sep"></span>
             <button class="wiz-step" data-step="1" type="button">
               <span class="wiz-num">02</span>
-              <span>LLM Extraction</span>
+              <span>Topics</span>
             </button>
             <span class="wiz-sep"></span>
             <button class="wiz-step" data-step="2" type="button">
@@ -86,7 +100,7 @@
             <span class="wiz-sep"></span>
             <button class="wiz-step" data-step="3" type="button">
               <span class="wiz-num">04</span>
-              <span>Final Signal</span>
+              <span>Signal</span>
             </button>
           </div>
 
@@ -96,11 +110,11 @@
 
           <div class="wizard-footer">
             <button id="wiz-prev" class="nav-arrow-btn" type="button">
-              &larr; Previous
+              Back
             </button>
             <span id="wiz-counter" class="mono muted">1 / 4</span>
             <button id="wiz-next" class="nav-arrow-btn primary" type="button">
-              Next &rarr;
+              Next
             </button>
           </div>
         </div>
@@ -115,7 +129,11 @@
         <div class="control-bar">
           <div class="control-left">
             <div class="date-stepper">
-              <button id="date-prev" class="step-btn" type="button" aria-label="Previous date">&lsaquo;</button>
+              <button id="date-prev" class="step-btn" type="button" aria-label="Previous date">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                  <path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
               <div class="cal-wrap">
                 <button id="cluster-date-btn" class="cal-trigger" type="button">
                   <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
@@ -128,7 +146,19 @@
                 </button>
                 <div class="cal-popover" id="cal-popover"></div>
               </div>
-              <button id="date-next" class="step-btn" type="button" aria-label="Next date">&rsaquo;</button>
+              <button id="date-next" class="step-btn" type="button" aria-label="Next date">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                  <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="dd-wrap" id="cluster-topic-dd">
+              <button class="dd-trigger dd-trigger-topics" type="button">
+                <span class="dd-text">All Topics</span>
+                <span class="dd-caret"></span>
+              </button>
+              <div class="dd-menu dd-menu-topics"></div>
             </div>
 
             <div class="ac-wrap">
@@ -163,8 +193,6 @@
             <p class="muted">Click any point on the map.</p>
           </aside>
         </div>
-
-        <div class="cluster-legend" id="cluster-cards-grid"></div>
       </div>
     </section>
 
@@ -176,7 +204,7 @@
         <div class="control-bar">
           <div class="kpi-inline">
             <div class="kpi-pair">
-              <span>Top Strategy</span>
+              <span>Top Model</span>
               <strong class="accent" id="bkpi-best">—</strong>
             </div>
             <div class="kpi-pair">
@@ -203,8 +231,8 @@
               <div class="chart-card-head">
                 <span class="chart-card-title">Equity Curve vs SPY</span>
                 <div class="seg" role="group" aria-label="Metric">
-                  <button class="seg-btn active" data-chart="return" type="button">Return %</button>
-                  <button class="seg-btn" data-chart="drawdown" type="button">Drawdown %</button>
+                  <button class="seg-btn active" data-chart="return" type="button">Return</button>
+                  <button class="seg-btn" data-chart="drawdown" type="button">Drawdown</button>
                 </div>
               </div>
               <div class="chart-card-body">
@@ -232,7 +260,7 @@
             <div class="trades-bar">
               <div class="dd-wrap" id="trade-variant-dd">
                 <button class="dd-trigger" type="button">
-                  <span class="dd-text">All Strategies</span>
+                  <span class="dd-text">All Models</span>
                   <span class="dd-caret"></span>
                 </button>
                 <div class="dd-menu"></div>
@@ -243,7 +271,7 @@
                   type="search"
                   id="trade-symbol"
                   class="search-box compact-search"
-                  placeholder="Search ticker..."
+                  placeholder="Find ticker..."
                   autocomplete="off"
                 />
                 <div class="ac-menu" id="ac-trade"></div>
@@ -255,9 +283,17 @@
                 <button class="seg-btn" data-outcome="loss" type="button">Losses</button>
               </div>
               <div class="pager-inline">
-                <button id="trades-prev" class="step-btn" type="button">&lsaquo;</button>
+                <button id="trades-prev" class="step-btn" type="button" aria-label="Previous page">
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                    <path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
                 <span id="trades-page-info" class="muted mono pager-text">1 / 1</span>
-                <button id="trades-next" class="step-btn" type="button">&rsaquo;</button>
+                <button id="trades-next" class="step-btn" type="button" aria-label="Next page">
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                    <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
               </div>
             </div>
             <div class="trades-table-scroll">

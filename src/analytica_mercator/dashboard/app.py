@@ -99,6 +99,28 @@ def create_app(service: DashboardDataService | None = None) -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.get("/static/logo-light.png")
+    def serve_logo_light() -> FileResponse:
+        """Serve the inverted light-theme MERCATOR logo and favicon."""
+        return FileResponse(
+            _STATIC_DIR / "logo-light.png",
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    @app.get("/favicon.ico")
+    def serve_favicon() -> FileResponse:
+        """Serve the default dark MERCATOR favicon."""
+        dark_logo = (
+            data_service.paths.assets_dir / "agh_analytica_mercator_logo.png"
+        ).resolve()
+        target = dark_logo if dark_logo.is_file() else _STATIC_DIR / "logo-light.png"
+        return FileResponse(
+            target,
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     @app.get("/static/plotly.min.js")
     def serve_plotly_js(request: Request) -> Response:
         """Serve the offline Plotly JS bundle (pre-gzipped when supported)."""

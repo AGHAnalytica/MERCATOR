@@ -274,6 +274,7 @@ def test_dashboard_static_and_offline_plotly(client: TestClient) -> None:
     assert idx.status_code == 200
     assert "M E R C A T O R" in idx.text
     assert "/static/plotly.min.js" in idx.text
+    assert 'id="favicon"' in idx.text
 
     css = client.get("/static/styles.css")
     assert css.status_code == 200
@@ -288,6 +289,13 @@ def test_dashboard_static_and_offline_plotly(client: TestClient) -> None:
 
     logo = client.get("/assets/agh_analytica_mercator_logo.png")
     assert logo.status_code == 200
+
+    logo_light = client.get("/static/logo-light.png")
+    assert logo_light.status_code == 200
+    assert logo_light.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+    favicon = client.get("/favicon.ico")
+    assert favicon.status_code == 200
 
     missing_asset = client.get("/assets/does_not_exist.png")
     assert missing_asset.status_code == 404

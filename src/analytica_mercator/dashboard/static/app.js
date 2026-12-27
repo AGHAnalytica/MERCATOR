@@ -373,13 +373,13 @@
 
     pop.innerHTML = `
       <div class="cal-head">
-        <button type="button" class="cal-nav" id="cal-prev-m" ${
+        <button type="button" class="cal-nav" id="cal-prev-m" aria-label="Previous month" ${
           curYM <= minYM ? "disabled" : ""
-        }>&lsaquo;</button>
+        }><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
         <span class="cal-month">${MONTH_NAMES[month]} ${year}</span>
-        <button type="button" class="cal-nav" id="cal-next-m" ${
+        <button type="button" class="cal-nav" id="cal-next-m" aria-label="Next month" ${
           curYM >= maxYM ? "disabled" : ""
-        }>&rsaquo;</button>
+        }><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
       </div>
       <div class="cal-weekdays">
         <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
@@ -452,10 +452,27 @@
     }
   }
 
+  function syncThemeAssets(theme) {
+    const assetSrc =
+      theme === "inverted"
+        ? "/static/logo-light.png"
+        : "/assets/agh_analytica_mercator_logo.png";
+    const logo = document.getElementById("brand-logo");
+    if (logo && logo.getAttribute("src") !== assetSrc) {
+      logo.setAttribute("src", assetSrc);
+      logo.style.display = "";
+    }
+    const fav = document.getElementById("favicon");
+    if (fav && fav.getAttribute("href") !== assetSrc) {
+      fav.setAttribute("href", assetSrc);
+    }
+  }
+
   function toggleTheme() {
     const root = document.documentElement;
     const next = root.dataset.theme === "inverted" ? "dark" : "inverted";
     root.dataset.theme = next;
+    syncThemeAssets(next);
     try {
       localStorage.setItem("mercator_theme", next);
     } catch {
@@ -617,7 +634,7 @@
     document.getElementById("wiz-counter").textContent = `${step + 1} / 4`;
     document.getElementById("wiz-prev").disabled = step === 0;
     const nextBtn = document.getElementById("wiz-next");
-    nextBtn.textContent = step < 3 ? "Next \u2192" : "Cluster Map \u2192";
+    nextBtn.textContent = step < 3 ? "Next" : "Clusters";
     nextBtn.disabled = !trace;
 
     if (!trace) {
@@ -806,7 +823,7 @@
               ${
                 trace.cluster_date
                   ? `<button class="cta-btn" id="jump-cluster-btn" type="button">
-                      Inspect Day on Cluster Map &rarr;
+                      View Map
                     </button>`
                   : ""
               }
@@ -1056,7 +1073,7 @@
       );
       if (reqId !== state.clusterReqId) return;
       state.clusterData = data;
-      renderClusterLegend();
+      renderClusterTopicDropdown();
       renderClusterScatter();
       selectDefaultClusterPoint();
       prefetchAdjacentDates(state.clusterDateIdx);
@@ -1106,7 +1123,7 @@
           <p class="detail-desc">Try another date or clear the ticker filter to inspect all macro clusters.</p>
         </div>
         <button class="cta-btn" id="clear-ticker-empty-btn" type="button">
-          Clear Filter
+          Clear
         </button>
       `;
       document
@@ -1241,7 +1258,7 @@
         </div>
       </div>
       <button class="cta-btn" id="open-trace-btn" type="button">
-        Open in Pipeline &rarr;
+        Inspect
       </button>
     `;
 
@@ -1251,31 +1268,85 @@
     });
   }
 
-  function renderClusterLegend() {
+  function renderClusterTopicDropdown() {
     const data = state.clusterData;
-    const bar = document.getElementById("cluster-cards-grid");
-    bar.innerHTML = "";
-    if (!data || data.clusters.length === 0) return;
+    const wrapEl = document.getElementById("cluster-topic-dd");
+    if (!wrapEl) return;
 
-    data.clusters.forEach((c, idx) => {
-      const col = CLUSTER_COLORS[idx % CLUSTER_COLORS.length];
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className =
-        "legend-pill" + (state.selectedClusterId === c.cluster_id ? " active" : "");
-      btn.innerHTML = `
-        <span class="legend-dot" style="background:${col};"></span>
-        <span>${esc(c.representative_topic)}</span>
-      `;
-      btn.addEventListener("click", () => {
-        state.selectedClusterId =
-          state.selectedClusterId === c.cluster_id ? null : c.cluster_id;
+    const trigger = wrapEl.querySelector(".dd-trigger");
+    const textEl = wrapEl.querySelector(".dd-text");
+    const menu = wrapEl.querySelector(".dd-menu");
+    const clusters = data?.clusters || [];
+
+    const activeIdx = clusters.findIndex(
+      (c) => c.cluster_id === state.selectedClusterId
+    );
+    if (activeIdx >= 0) {
+      const activeCluster = clusters[activeIdx];
+      const col = CLUSTER_COLORS[activeIdx % CLUSTER_COLORS.length];
+      textEl.innerHTML = `<span class="legend-dot" style="background:${col};"></span><span class="dd-opt-label">${esc(
+        activeCluster.representative_topic
+      )}</span>`;
+    } else {
+      textEl.textContent =
+        clusters.length > 0 ? `All Topics (${clusters.length})` : "All Topics";
+    }
+
+    const itemsHtml = [
+      `<button type="button" class="dd-opt ${
+        state.selectedClusterId === null ? "selected" : ""
+      }" data-cid="">
+        <span class="dd-opt-left">
+          <span class="dd-opt-label">All Topics</span>
+        </span>
+        <span class="dd-opt-meta">
+          ${clusters.length > 0 ? `<span>${clusters.length}</span>` : ""}
+          ${state.selectedClusterId === null ? "<span>&#10003;</span>" : ""}
+        </span>
+      </button>`,
+      ...clusters.map((c, idx) => {
+        const col = CLUSTER_COLORS[idx % CLUSTER_COLORS.length];
+        const selected = state.selectedClusterId === c.cluster_id;
+        return `
+          <button type="button" class="dd-opt ${
+            selected ? "selected" : ""
+          }" data-cid="${c.cluster_id}">
+            <span class="dd-opt-left">
+              <span class="legend-dot" style="background:${col};"></span>
+              <span class="dd-opt-label">${esc(c.representative_topic)}</span>
+            </span>
+            <span class="dd-opt-meta">
+              <span>${c.size}</span>
+              ${selected ? "<span>&#10003;</span>" : ""}
+            </span>
+          </button>`;
+      }),
+    ];
+
+    menu.innerHTML = itemsHtml.join("");
+    menu.querySelectorAll(".dd-opt").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const raw = btn.dataset.cid;
+        state.selectedClusterId = raw === "" ? null : Number(raw);
+        wrapEl.classList.remove("open");
+        menu.classList.remove("open");
         updateClusterResetVisibility();
-        renderClusterLegend();
+        renderClusterTopicDropdown();
         renderClusterScatter();
       });
-      bar.appendChild(btn);
     });
+
+    if (!wrapEl.dataset.bound) {
+      wrapEl.dataset.bound = "1";
+      trigger.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const willOpen = !wrapEl.classList.contains("open");
+        closeAllPopovers(willOpen ? wrapEl : null);
+        wrapEl.classList.toggle("open", willOpen);
+        menu.classList.toggle("open", willOpen);
+      });
+    }
   }
 
   // ------------------------------------------------------------------------
@@ -1353,7 +1424,7 @@
         width: s.is_benchmark ? 3 : 2.3,
         dash: s.is_benchmark ? "dash" : "solid",
       },
-      hovertemplate: `<b>${esc(variantLabel(s.variant))}</b> %{y:.2f}%<extra></extra>`,
+      hovertemplate: `<b>${esc(variantLabel(s.variant))}</b> %{y:+.2f}%<extra></extra>`,
     }));
 
     Plotly.react(
@@ -1363,11 +1434,11 @@
         paper_bgcolor: t.bg,
         plot_bgcolor: t.plot,
         font: { color: t.text, family: "JetBrains Mono, SF Mono, monospace", size: 12 },
-        margin: { t: 18, r: 16, b: 44, l: 52 },
+        margin: { t: 18, r: 16, b: 52, l: 52 },
         hovermode: "x unified",
         xaxis: { gridcolor: t.grid },
         yaxis: { ticksuffix: "%", gridcolor: t.grid, zerolinecolor: t.muted },
-        legend: { orientation: "h", y: -0.14 },
+        legend: { orientation: "h", y: -0.16 },
       },
       { responsive: true, displayModeBar: false }
     );
@@ -1390,7 +1461,7 @@
       state.tradeTickers = res.symbols || [];
       const ddWrap = document.getElementById("trade-variant-dd");
       const opts = [
-        { value: "", label: "All Strategies" },
+        { value: "", label: "All Models" },
         ...res.variants.map((v) => ({ value: v, label: variantLabel(v) })),
       ];
       const refreshDd = () => {
@@ -1582,7 +1653,7 @@
       state.clusterTickerFilter = "";
       document.getElementById("cluster-ticker-search").value = "";
       updateClusterResetVisibility();
-      renderClusterLegend();
+      renderClusterTopicDropdown();
       renderClusterScatter();
       selectDefaultClusterPoint();
     });
@@ -1657,6 +1728,7 @@
     } catch {
       // Ignore storage errors
     }
+    syncThemeAssets(document.documentElement.dataset.theme || "dark");
     bindEvents();
     initPipeline().catch((err) => console.error(err));
   });
