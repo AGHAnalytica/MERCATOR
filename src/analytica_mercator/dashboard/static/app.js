@@ -1277,6 +1277,7 @@
     const textEl = wrapEl.querySelector(".dd-text");
     const menu = wrapEl.querySelector(".dd-menu");
     const clusters = data?.clusters || [];
+    const totalTopics = data?.total_topics ?? data?.points?.length ?? 0;
 
     const activeIdx = clusters.findIndex(
       (c) => c.cluster_id === state.selectedClusterId
@@ -1289,7 +1290,7 @@
       )}</span>`;
     } else {
       textEl.textContent =
-        clusters.length > 0 ? `All Topics (${clusters.length})` : "All Topics";
+        totalTopics > 0 ? `All Topics (${totalTopics})` : "All Topics";
     }
 
     const itemsHtml = [
@@ -1300,7 +1301,7 @@
           <span class="dd-opt-label">All Topics</span>
         </span>
         <span class="dd-opt-meta">
-          ${clusters.length > 0 ? `<span>${clusters.length}</span>` : ""}
+          ${totalTopics > 0 ? `<span>${totalTopics}</span>` : ""}
           ${state.selectedClusterId === null ? "<span>&#10003;</span>" : ""}
         </span>
       </button>`,
