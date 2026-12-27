@@ -866,7 +866,7 @@
         </div>
         ${
           variantSignals.length > 0
-            ? `<div class="verdict-row">
+            ? `<div class="verdict-row${variantSignals.length === 1 ? " single" : ""}">
                 ${variantSignals
                   .map((sig) => {
                     const side =
