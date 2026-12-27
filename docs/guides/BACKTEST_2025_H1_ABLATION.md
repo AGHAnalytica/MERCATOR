@@ -28,7 +28,10 @@ Okres `2025 H1` obejmuje pełen przekrój reżimów rynkowych: szok sektorowy AI
 
 ## 2. Badanie ablacyjne krok po kroku (6 miesięcy `2025 H1`, bez Issue #43)
 
-Benchmark odniesienia: **`SPY` = `+5,29%`, MaxDD `-18,71%`, Sharpe `+0,55`, PF `1,10`**.
+> [!NOTE]
+> W sekcji 1 (`Wyniki bazowe`) kolumna **Net** pochodzi z rzeczywistego salda konta (`end_market_value`, netto po prowizjach). W sekcji 2 (`1a–4d`) procentowy zwrot pochodzi z pola PyBroker `total_return_pct` (**brutto przed prowizjami**), natomiast `Max DD`, `Sharpe` i `PF` są już **netto po prowizjach** (dla przykładu w `3c` dla `abnvol_16h`: `+11,43%` brutto, `\$3 007` prowizji → **`+8,51%` netto** wobec `SPY +5,37%` netto).
+
+Benchmark odniesienia: **`SPY` = `+5,29%` netto, MaxDD `-18,71%`, Sharpe `+0,55`, PF `1,10`**.
 
 ### Część A — Konserwatywna egzekucja `T+1 Open` (`buy_delay=1`)
 

@@ -621,6 +621,18 @@ class PyBrokerBacktester:
                     orders.append(bench_out.orders_df)
 
         summary_df = pd.DataFrame.from_records(metric_rows)
+        if not summary_df.empty:
+            if "total_return_pct" in summary_df.columns:
+                summary_df["gross_return_pct"] = summary_df["total_return_pct"]
+            if (
+                "end_market_value" in summary_df.columns
+                and "initial_market_value" in summary_df.columns
+            ):
+                init_val = summary_df["initial_market_value"].replace(0.0, float("nan"))
+                summary_df["net_return_pct"] = (
+                    (summary_df["end_market_value"] / init_val) - 1.0
+                ) * 100.0
+
         if not summary_df.empty and bench_metrics:
             if (
                 "total_return_pct" in summary_df.columns
@@ -628,6 +640,20 @@ class PyBrokerBacktester:
             ):
                 summary_df["excess_return_vs_benchmark_pct"] = (
                     summary_df["total_return_pct"] - bench_metrics["total_return_pct"]
+                )
+            if (
+                "net_return_pct" in summary_df.columns
+                and bench_metrics.get("initial_market_value", 0.0) > 0
+            ):
+                bench_net = (
+                    (
+                        bench_metrics["end_market_value"]
+                        / bench_metrics["initial_market_value"]
+                    )
+                    - 1.0
+                ) * 100.0
+                summary_df["excess_net_return_vs_benchmark_pct"] = (
+                    summary_df["net_return_pct"] - bench_net
                 )
             if "sharpe" in summary_df.columns and "sharpe" in bench_metrics:
                 summary_df["sharpe_diff_vs_benchmark"] = (

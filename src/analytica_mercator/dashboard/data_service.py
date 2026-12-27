@@ -1069,17 +1069,24 @@ class DashboardDataService:
             for rec in df.to_dict(orient="records"):
                 variant = str(rec.get("variant", ""))
                 is_bench = variant.lower().startswith("benchmark")
-                total_ret = round(_safe_float(rec.get("total_return_pct")), 2)
-                excess_raw = rec.get("excess_return_vs_benchmark_pct")
-                excess = (
-                    None
-                    if (is_bench or excess_raw is None or pd.isna(excess_raw))
-                    else round(_safe_float(excess_raw), 2)
-                )
+                # PyBroker's `total_return_pct` is gross of fees, whereas
+                # `end_market_value` and `portfolio["equity"]` are net of fees.
+                # Always report net account return so table matches equity curve.
+                init_mv = _safe_float(rec.get("initial_market_value"), 0.0)
+                end_mv = _safe_float(rec.get("end_market_value"), 0.0)
+                if init_mv > 0.0 and end_mv > 0.0:
+                    net_ret = round(((end_mv / init_mv) - 1.0) * 100.0, 2)
+                elif rec.get("net_return_pct") is not None and not pd.isna(
+                    rec.get("net_return_pct")
+                ):
+                    net_ret = round(_safe_float(rec.get("net_return_pct")), 2)
+                else:
+                    net_ret = round(_safe_float(rec.get("total_return_pct")), 2)
+
                 if is_bench:
-                    benchmark_ret = total_ret
-                elif total_ret > best_return:
-                    best_return = total_ret
+                    benchmark_ret = net_ret
+                elif net_ret > best_return:
+                    best_return = net_ret
                     best_variant = variant
 
                 rows.append(
@@ -1087,8 +1094,8 @@ class DashboardDataService:
                         variant=variant,
                         is_benchmark=is_bench,
                         trade_count=_safe_int(rec.get("trade_count")),
-                        total_return_pct=total_ret,
-                        excess_return_vs_benchmark_pct=excess,
+                        total_return_pct=net_ret,
+                        excess_return_vs_benchmark_pct=None,
                         sharpe=round(_safe_float(rec.get("sharpe")), 2),
                         sortino=round(_safe_float(rec.get("sortino")), 2),
                         max_drawdown_pct=round(
@@ -1096,16 +1103,26 @@ class DashboardDataService:
                         ),
                         win_rate=round(_safe_float(rec.get("win_rate")), 2),
                         profit_factor=round(_safe_float(rec.get("profit_factor")), 2),
-                        total_pnl=round(_safe_float(rec.get("total_pnl")), 2),
-                        end_market_value=round(
-                            _safe_float(rec.get("end_market_value")), 2
+                        total_pnl=round(
+                            end_mv - init_mv
+                            if (init_mv > 0.0 and end_mv > 0.0)
+                            else _safe_float(rec.get("total_pnl")),
+                            2,
                         ),
+                        end_market_value=round(end_mv, 2),
                         annual_volatility_pct=round(
                             _safe_float(rec.get("annual_volatility_pct")), 2
                         ),
                         avg_trade_bars=round(_safe_float(rec.get("avg_trade_bars")), 1),
                     )
                 )
+
+            if benchmark_ret is not None:
+                for row in rows:
+                    if not row.is_benchmark:
+                        row.excess_return_vs_benchmark_pct = round(
+                            row.total_return_pct - benchmark_ret, 2
+                        )
 
             rows.sort(key=lambda r: (1 if r.is_benchmark else 0, -r.total_return_pct))
             self._bt_summary_cache = BacktestSummaryResponse(

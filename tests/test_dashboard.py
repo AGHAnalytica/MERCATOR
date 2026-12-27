@@ -144,12 +144,13 @@ def _build_synthetic_paths(tmp_path: Path) -> DashboardPaths:
     ]
     pd.DataFrame(signal_rows).to_parquet(signals_path, index=False, engine="pyarrow")
 
-    # 3. Synthetic backtest outputs
+    # 3. Synthetic backtest outputs (including PyBroker gross vs net fee gap)
     metrics_rows = [
         {
             "variant": "abnvol_16h",
             "trade_count": 42.0,
-            "total_return_pct": 12.74,
+            "initial_market_value": 100000.0,
+            "total_return_pct": 12.74,  # gross of fees in PyBroker
             "excess_return_vs_benchmark_pct": 7.45,
             "sharpe": 1.39,
             "sortino": 2.11,
@@ -157,13 +158,14 @@ def _build_synthetic_paths(tmp_path: Path) -> DashboardPaths:
             "win_rate": 57.1,
             "profit_factor": 1.42,
             "total_pnl": 12740.0,
-            "end_market_value": 112740.0,
+            "end_market_value": 102000.0,  # net of fees, matches equity curve end
             "annual_volatility_pct": 14.2,
             "avg_trade_bars": 4.8,
         },
         {
             "variant": "benchmark_SPY",
             "trade_count": 1.0,
+            "initial_market_value": 100000.0,
             "total_return_pct": 5.29,
             "excess_return_vs_benchmark_pct": 0.0,
             "sharpe": 0.55,
@@ -172,7 +174,7 @@ def _build_synthetic_paths(tmp_path: Path) -> DashboardPaths:
             "win_rate": 100.0,
             "profit_factor": 1.10,
             "total_pnl": 5290.0,
-            "end_market_value": 105290.0,
+            "end_market_value": 102500.0,  # net of fees, matches equity curve end
             "annual_volatility_pct": 17.5,
             "avg_trade_bars": 120.0,
         },
@@ -348,16 +350,20 @@ def test_hdbscan_cluster_map_pca_and_tsne(client: TestClient) -> None:
 
 
 def test_backtest_summary_equity_and_trades(client: TestClient) -> None:
-    """Verify backtest metrics, normalized return/drawdown curves, and trade filters."""
+    """Verify backtest metrics use net account return matching equity curve."""
     summary = client.get("/api/backtest/summary").json()
     assert summary["best_variant"] == "abnvol_16h"
-    assert summary["benchmark_return_pct"] == 5.29
+    assert summary["benchmark_return_pct"] == 2.5
     assert len(summary["metrics"]) == 2
+    abn_row = next(m for m in summary["metrics"] if m["variant"] == "abnvol_16h")
+    assert abn_row["total_return_pct"] == 2.0
+    assert abn_row["excess_return_vs_benchmark_pct"] == -0.5
 
     equity = client.get("/api/backtest/equity").json()
     assert len(equity["series"]) == 2
     abn = next(s for s in equity["series"] if s["variant"] == "abnvol_16h")
     assert abn["return_pct"] == [0.0, 4.5, 2.0]
+    assert abn["return_pct"][-1] == abn_row["total_return_pct"]
     assert abn["drawdown_pct"][2] < 0.0
 
     winners = client.get("/api/backtest/trades?outcome=win").json()
