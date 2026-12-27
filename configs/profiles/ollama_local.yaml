@@ -1,0 +1,44 @@
+# ==============================================================================
+# configs/profiles/ollama_local.yaml — Local Ollama Backtest Reference Profile
+# ==============================================================================
+# Verified on an 8 GB VRAM NVIDIA RTX 4060 laptop running Ollama with
+# `OLLAMA_NUM_PARALLEL=2` over Tailscale/LAN (`100.122.219.34:11434`).
+#
+# Full-year 2025 benchmark achieved with this profile:
+#   - 45,682 articles -> 59,336 topics + 768-d embeddings (0 API cost, 0 errors)
+#   - 261 business days -> 187,265 multi-variant signals (0 errors)
+#
+# Usage:
+#   Copy the keys below into `configs/hyperparameters.yaml` (`hyperparams.models`)
+#   and `configs/backtesting.yaml` (`backtesting.replay`) for local zero-cost runs.
+#   Keep `configs/hyperparameters.yaml` and `configs/backtesting.yaml` on default
+#   OpenAI values before committing so offline unit tests stay deterministic.
+# ==============================================================================
+
+hyperparams:
+  models:
+    llm: "qwen2.5:7b"
+    embedding: "nomic-embed-text"
+    embedding_batch_size: 32          # Fits cleanly in 8 GB VRAM
+    base_url: "http://100.122.219.34:11434/v1"
+    max_article_chars: 8000
+    reasoning_effort: "minimal"       # Ignored by non-reasoning local models
+    severity_model: "dcim"
+    max_workers: 2                    # Match OLLAMA_NUM_PARALLEL=2
+    request_delay: 0.0                # No artificial rate-limit pacing locally
+    retry_attempts: 12
+    retry_min_wait: 4.0
+    retry_max_wait: 60.0
+
+backtesting:
+  replay:
+    llm_mode: "realtime"
+    single_pass_extraction: true
+    ingest_batch_size: 100            # Checkpoints FeatureStore every ~6 min
+
+# Recommended CLI invocation (prevent macOS sleep during multi-hour runs):
+#   caffeinate -ims uv run python scripts/run_backtest.py \
+#     --start-date 2025-01-01 --end-date 2025-12-31 \
+#     --llm-mode realtime \
+#     --feature-store-path data/historical/replay/ollama_qwen25_features.parquet \
+#     --signal-log-path data/historical/replay/ollama_qwen25_signals.parquet
