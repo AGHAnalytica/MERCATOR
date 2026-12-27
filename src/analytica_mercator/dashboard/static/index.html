@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MERCATOR</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="/static/plotly.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo-wrap">
+        <img
+          src="/assets/agh_analytica_mercator_logo.png"
+          alt="MERCATOR"
+          class="brand-logo"
+          onerror="this.style.display='none'"
+        />
+      </div>
+      <span class="brand-name">M E R C A T O R</span>
+    </div>
+
+    <nav class="nav-tabs" role="tablist" aria-label="Navigation">
+      <button class="tab-btn active" data-tab="pipeline" role="tab" aria-selected="true">
+        Pipeline
+      </button>
+      <button class="tab-btn" data-tab="clusters" role="tab" aria-selected="false">
+        Cluster Map
+      </button>
+      <button class="tab-btn" data-tab="backtest" role="tab" aria-selected="false">
+        Backtest
+      </button>
+    </nav>
+
+    <button
+      id="theme-toggle"
+      class="icon-toggle"
+      type="button"
+      aria-label="Switch theme"
+      title="Switch theme"
+    >
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+        <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" />
+      </svg>
+    </button>
+  </header>
+
+  <main class="viewport">
+    <!-- ================================================================== -->
+    <!-- TAB 1: INTERACTIVE STEP-BY-STEP PIPELINE                           -->
+    <!-- ================================================================== -->
+    <section id="tab-pipeline" class="panel active">
+      <div class="pipeline-shell">
+        <aside class="feed-col">
+          <div class="ac-wrap">
+            <input
+              type="search"
+              id="article-search"
+              class="search-box"
+              placeholder="Search ticker or news..."
+              autocomplete="off"
+            />
+            <div class="ac-menu" id="ac-pipeline"></div>
+          </div>
+          <div class="feed-list" id="article-list"></div>
+        </aside>
+
+        <div class="wizard-col">
+          <div class="wizard-stepper" role="tablist" aria-label="Pipeline steps">
+            <button class="wiz-step active" data-step="0" type="button">
+              <span class="wiz-num">01</span>
+              <span>News</span>
+            </button>
+            <span class="wiz-sep"></span>
+            <button class="wiz-step" data-step="1" type="button">
+              <span class="wiz-num">02</span>
+              <span>LLM Extraction</span>
+            </button>
+            <span class="wiz-sep"></span>
+            <button class="wiz-step" data-step="2" type="button">
+              <span class="wiz-num">03</span>
+              <span>Dual Path</span>
+            </button>
+            <span class="wiz-sep"></span>
+            <button class="wiz-step" data-step="3" type="button">
+              <span class="wiz-num">04</span>
+              <span>Final Signal</span>
+            </button>
+          </div>
+
+          <div class="wizard-stage" id="wizard-stage">
+            <div class="empty-msg">Select a headline to begin.</div>
+          </div>
+
+          <div class="wizard-footer">
+            <button id="wiz-prev" class="nav-arrow-btn" type="button">
+              &larr; Previous
+            </button>
+            <span id="wiz-counter" class="mono muted">1 / 4</span>
+            <button id="wiz-next" class="nav-arrow-btn primary" type="button">
+              Next &rarr;
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 2: FULL-SCREEN HDBSCAN 2D CLUSTER MAP                          -->
+    <!-- ================================================================== -->
+    <section id="tab-clusters" class="panel">
+      <div class="cluster-shell">
+        <div class="control-bar">
+          <div class="control-left">
+            <div class="date-stepper">
+              <button id="date-prev" class="step-btn" type="button" aria-label="Previous date">&lsaquo;</button>
+              <div class="cal-wrap">
+                <button id="cluster-date-btn" class="cal-trigger" type="button">
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+                    <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" stroke-width="2" />
+                    <line x1="8" y1="2" x2="8" y2="6" stroke="currentColor" stroke-width="2" />
+                    <line x1="16" y1="2" x2="16" y2="6" stroke="currentColor" stroke-width="2" />
+                  </svg>
+                  <span id="cluster-date-label">—</span>
+                </button>
+                <div class="cal-popover" id="cal-popover"></div>
+              </div>
+              <button id="date-next" class="step-btn" type="button" aria-label="Next date">&rsaquo;</button>
+            </div>
+
+            <div class="ac-wrap">
+              <input
+                type="search"
+                id="cluster-ticker-search"
+                class="search-box compact-search"
+                placeholder="Find ticker..."
+                autocomplete="off"
+              />
+              <div class="ac-menu" id="ac-cluster"></div>
+            </div>
+          </div>
+
+          <div class="control-right">
+            <button id="cluster-reset-btn" class="ghost-btn reset-slot is-hidden" type="button">
+              Reset
+            </button>
+            <div class="seg" role="group" aria-label="Projection">
+              <button class="seg-btn active" data-method="tsne" type="button">t-SNE</button>
+              <button class="seg-btn" data-method="pca" type="button">PCA</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="cluster-main">
+          <div class="map-wrap" id="cluster-map-wrap">
+            <div class="load-bar" id="cluster-load-bar"></div>
+            <div id="cluster-scatter-plot" class="map-canvas"></div>
+          </div>
+          <aside class="detail-pane" id="point-inspector-body">
+            <p class="muted">Click any point on the map.</p>
+          </aside>
+        </div>
+
+        <div class="cluster-legend" id="cluster-cards-grid"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 3: BACKTEST (100vh CLEAN OVERVIEW & TRADES)                    -->
+    <!-- ================================================================== -->
+    <section id="tab-backtest" class="panel">
+      <div class="backtest-shell">
+        <div class="control-bar">
+          <div class="kpi-inline">
+            <div class="kpi-pair">
+              <span>Top Strategy</span>
+              <strong class="accent" id="bkpi-best">—</strong>
+            </div>
+            <div class="kpi-pair">
+              <span>Return</span>
+              <strong id="bkpi-best-ret">—</strong>
+            </div>
+            <div class="kpi-pair">
+              <span>SPY</span>
+              <strong id="bkpi-spy-ret">—</strong>
+            </div>
+          </div>
+
+          <div class="control-right">
+            <div class="seg" role="group" aria-label="Backtest view">
+              <button class="seg-btn active" data-btview="overview" type="button">Overview</button>
+              <button class="seg-btn" data-btview="trades" type="button">Trades</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bt-stage">
+          <div id="bt-overview-view" class="bt-view active bt-overview-grid">
+            <div class="chart-card">
+              <div class="chart-card-head">
+                <span class="chart-card-title">Equity Curve vs SPY</span>
+                <div class="seg" role="group" aria-label="Metric">
+                  <button class="seg-btn active" data-chart="return" type="button">Return %</button>
+                  <button class="seg-btn" data-chart="drawdown" type="button">Drawdown %</button>
+                </div>
+              </div>
+              <div class="chart-card-body">
+                <div id="backtest-equity-plot" class="map-canvas"></div>
+              </div>
+            </div>
+
+            <div class="side-table-wrap">
+              <table class="clean-table">
+                <thead>
+                  <tr>
+                    <th>Strategy</th>
+                    <th class="num">Return</th>
+                    <th class="num">Sharpe</th>
+                    <th class="num">Max DD</th>
+                    <th class="num">Win</th>
+                  </tr>
+                </thead>
+                <tbody id="metrics-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="bt-trades-view" class="bt-view bt-trades-wrap">
+            <div class="trades-bar">
+              <div class="dd-wrap" id="trade-variant-dd">
+                <button class="dd-trigger" type="button">
+                  <span class="dd-text">All Strategies</span>
+                  <span class="dd-caret"></span>
+                </button>
+                <div class="dd-menu"></div>
+              </div>
+
+              <div class="ac-wrap">
+                <input
+                  type="search"
+                  id="trade-symbol"
+                  class="search-box compact-search"
+                  placeholder="Search ticker..."
+                  autocomplete="off"
+                />
+                <div class="ac-menu" id="ac-trade"></div>
+              </div>
+
+              <div class="seg" role="group" aria-label="Outcome">
+                <button class="seg-btn active" data-outcome="all" type="button">All</button>
+                <button class="seg-btn" data-outcome="win" type="button">Wins</button>
+                <button class="seg-btn" data-outcome="loss" type="button">Losses</button>
+              </div>
+              <div class="pager-inline">
+                <button id="trades-prev" class="step-btn" type="button">&lsaquo;</button>
+                <span id="trades-page-info" class="muted mono pager-text">1 / 1</span>
+                <button id="trades-next" class="step-btn" type="button">&rsaquo;</button>
+              </div>
+            </div>
+            <div class="trades-table-scroll">
+              <table class="clean-table">
+                <thead>
+                  <tr>
+                    <th>Ticker</th>
+                    <th>Strategy</th>
+                    <th>Held Period</th>
+                    <th class="num">Return</th>
+                    <th class="num">P&amp;L</th>
+                  </tr>
+                </thead>
+                <tbody id="trades-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

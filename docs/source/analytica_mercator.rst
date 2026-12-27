@@ -10,6 +10,7 @@ Subpackages
    analytica_mercator.backtesting
    analytica_mercator.config
    analytica_mercator.core
+   analytica_mercator.dashboard
    analytica_mercator.lower_path
    analytica_mercator.preprocessing
    analytica_mercator.prompts

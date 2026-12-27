@@ -23,6 +23,7 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinx.ext.viewcode",
 ]
+autodoc_mock_imports = ["fastapi", "uvicorn", "plotly"]
 
 templates_path = ["_templates"]
 exclude_patterns = []
