@@ -923,8 +923,26 @@ html[data-theme="inverted"] .cal-popover {
 }
 
 .step-anim {
-  margin: 0;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
   animation: stepReveal 170ms var(--ease);
+}
+
+.step-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-height: 36px;
+}
+
+.step-body {
+  margin: auto 0;
+  width: 100%;
 }
 
 .step-kicker {
@@ -934,7 +952,7 @@ html[data-theme="inverted"] .cal-popover {
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent-bright);
-  margin-bottom: 14px;
+  margin: 0;
 }
 
 .hero-headline {
@@ -995,15 +1013,6 @@ html[data-theme="inverted"] .cal-popover {
   font-size: 0.94rem;
   color: var(--text-2);
   line-height: 1.5;
-}
-
-.dual-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
 }
 
 .ticker-switch {
@@ -1140,15 +1149,6 @@ html[data-theme="inverted"] .cal-popover {
   border-radius: 999px;
 }
 
-.signal-top-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
 .verdict-row {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
@@ -1156,7 +1156,8 @@ html[data-theme="inverted"] .cal-popover {
 }
 
 .verdict-row.single {
-  grid-template-columns: minmax(280px, 460px);
+  grid-template-columns: minmax(280px, 480px);
+  justify-content: center;
 }
 
 .verdict-tile {
@@ -1698,6 +1699,10 @@ html[data-theme="inverted"] .cal-popover {
   }
 
   .step-anim {
+    min-height: auto;
+  }
+
+  .step-body {
     margin: 0;
   }
 

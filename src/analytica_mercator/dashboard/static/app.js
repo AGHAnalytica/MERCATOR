@@ -667,17 +667,21 @@
 
       stage.innerHTML = `
         <div class="step-anim">
-          <div class="step-kicker">Step 01 &middot; Market News Headline</div>
-          <div class="hero-meta-row">
-            <span class="tag tag-accent">${esc(trace.source)}</span>
-            <span class="hero-meta">${esc(formatDatePretty(trace.date))}</span>
+          <div class="step-head">
+            <div class="step-kicker">Step 01 &middot; Market News Headline</div>
           </div>
-          <h1 class="hero-headline">${esc(trace.title)}</h1>
-          ${
-            tickerPreview
-              ? `<div class="hero-summary-strip">${tickerPreview}</div>`
-              : ""
-          }
+          <div class="step-body">
+            <div class="hero-meta-row">
+              <span class="tag tag-accent">${esc(trace.source)}</span>
+              <span class="hero-meta">${esc(formatDatePretty(trace.date))}</span>
+            </div>
+            <h1 class="hero-headline">${esc(trace.title)}</h1>
+            ${
+              tickerPreview
+                ? `<div class="hero-summary-strip">${tickerPreview}</div>`
+                : ""
+            }
+          </div>
         </div>
       `;
       return;
@@ -686,35 +690,39 @@
     if (step === 1) {
       stage.innerHTML = `
         <div class="step-anim">
-          <div class="step-kicker">Step 02 &middot; LLM Event Extraction &amp; Sentiment</div>
-          <div class="wiz-topics-grid">
-            ${trace.topics
-              .map(
-                (t) => `
-              <div class="wiz-topic-card">
-                <h2 class="wiz-topic-title">${esc(t.topic_name)}</h2>
-                <p class="wiz-topic-desc">${esc(t.topic_description)}</p>
-                <div class="chip-row">
-                  ${
-                    t.impacts.length > 0
-                      ? t.impacts
-                          .slice(0, 10)
-                          .map(
-                            (imp) =>
-                              `<span class="tag ${sentClass(imp.sentiment)}">${esc(
-                                imp.instrument
-                              )} ${fmtSigned(imp.sentiment)}</span>`
-                          )
-                          .join("") +
-                        (t.impacts.length > 10
-                          ? `<span class="tag tag-neutral">+${t.impacts.length - 10}</span>`
-                          : "")
-                      : `<span class="tag tag-neutral">Macro Narrative</span>`
-                  }
-                </div>
-              </div>`
-              )
-              .join("")}
+          <div class="step-head">
+            <div class="step-kicker">Step 02 &middot; LLM Event Extraction &amp; Sentiment</div>
+          </div>
+          <div class="step-body">
+            <div class="wiz-topics-grid">
+              ${trace.topics
+                .map(
+                  (t) => `
+                <div class="wiz-topic-card">
+                  <h2 class="wiz-topic-title">${esc(t.topic_name)}</h2>
+                  <p class="wiz-topic-desc">${esc(t.topic_description)}</p>
+                  <div class="chip-row">
+                    ${
+                      t.impacts.length > 0
+                        ? t.impacts
+                            .slice(0, 10)
+                            .map(
+                              (imp) =>
+                                `<span class="tag ${sentClass(imp.sentiment)}">${esc(
+                                  imp.instrument
+                                )} ${fmtSigned(imp.sentiment)}</span>`
+                            )
+                            .join("") +
+                          (t.impacts.length > 10
+                            ? `<span class="tag tag-neutral">+${t.impacts.length - 10}</span>`
+                            : "")
+                        : `<span class="tag tag-neutral">Macro Narrative</span>`
+                    }
+                  </div>
+                </div>`
+                )
+                .join("")}
+            </div>
           </div>
         </div>
       `;
@@ -751,11 +759,12 @@
 
       stage.innerHTML = `
         <div class="step-anim">
-          <div class="dual-header">
-            <div class="step-kicker" style="margin:0;">Step 03 &middot; Dual-Path Scoring</div>
+          <div class="step-head">
+            <div class="step-kicker">Step 03 &middot; Dual-Path Scoring</div>
             ${tickerPills}
           </div>
-          <div class="dual-split">
+          <div class="step-body">
+            <div class="dual-split">
             <div class="dual-box">
               <div>
                 <h2 class="dual-title">Upper Path${
@@ -829,6 +838,7 @@
               }
             </div>
           </div>
+          </div>
         </div>
       `;
 
@@ -850,8 +860,8 @@
 
     stage.innerHTML = `
       <div class="step-anim">
-        <div class="signal-top-bar">
-          <div class="step-kicker" style="margin:0;">Step 04 &middot; Final Trading Signal</div>
+        <div class="step-head">
+          <div class="step-kicker">Step 04 &middot; Final Trading Signal</div>
           ${
             trace.available_variants.length > 0
               ? `<div class="dd-wrap" id="trace-variant-dd">
@@ -864,6 +874,7 @@
               : ""
           }
         </div>
+        <div class="step-body">
         ${
           variantSignals.length > 0
             ? `<div class="verdict-row${variantSignals.length === 1 ? " single" : ""}">
@@ -919,6 +930,7 @@
               </div>`
             : `<p class="muted">No directional signal triggered.</p>`
         }
+        </div>
       </div>
     `;
 
